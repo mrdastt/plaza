@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in Plaza is broken or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw. Hide private names in screenshots.
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin version
+      description: The newest version in CHANGELOG.md of your install
+    validations:
+      required: true
+  - type: input
+    id: paseo
+    attributes:
+      label: Paseo version (daemon and app)
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent the chat runs on
+      description: For example Claude or Codex
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Desktop app, Web app, iPhone or iPad app, Android app]
+    validations:
+      required: true

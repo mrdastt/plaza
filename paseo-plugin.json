@@ -1,0 +1,24 @@
+{
+  "id": "plaza",
+  "name": "Plaza",
+  "description": "See what a chat is doing, answer its questions, keep its links and track its tasks.",
+  "icon": "icon.png",
+  "requirements": {
+    "paseo": ">=0.20.3"
+  },
+  "build": [
+    [
+      "npm",
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts"
+    ]
+  ],
+  "media": [
+    "assets/panel.png",
+    "assets/status-rows.png",
+    "assets/question.png",
+    "assets/pins.png",
+    "assets/phone.png"
+  ]
+}
