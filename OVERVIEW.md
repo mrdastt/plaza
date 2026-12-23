@@ -12,4 +12,8 @@ Tasks: the chat's to-do list and your ideas for it. Add an idea with "Add idea" 
 
 Agent guide: new chats get a few lines that name the parts that are on and how to use them.
 
-Each part has its own switch and turns on or off at once. Data stays on the machine that runs the chat, so install Plaza on each machine whose chats should have it. Requires Paseo 0.20.3 or later.
+Each part has its own switch and turns on or off at once. Install Plaza on each machine whose chats should have it.
+
+Data access: statuses, questions, pins, tasks and ideas are stored on the machine that runs the chat. Plaza sends nothing to outside services, but what a chat reads or writes with Plaza's tools, your answers and the ideas you send it go to that chat's model provider. Plaza also reads `.paseo/pins.json` in a chat's project and Paseo's list of installed plugins, to keep its pins off while the separate Pins plugin is on. If that plugin stored pins on the machine, Plaza copies them once and leaves its files as they are.
+
+Requires Paseo 0.20.3 or later.
