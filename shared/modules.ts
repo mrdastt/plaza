@@ -15,7 +15,7 @@ export interface ModuleInfo {
 export const MODULES: readonly ModuleInfo[] = [
   { id: "status", name: "Status", blurb: "What a chat is doing right now, in one line, and a summary when it ends." },
   { id: "questions", name: "Questions", blurb: "Decisions a chat asks you while it keeps working. Your answer reaches it as a message." },
-  { id: "pins", name: "Pins", blurb: "Links and files a chat wants you to open again, in the Plaza side panel." },
+  { id: "pins", name: "Pins", blurb: "Links and files a chat wants you to open again, in a pill above the message box and the Plaza side panel." },
   { id: "tasks", name: "Tasks", blurb: "The chat's task list and your ideas. Add one with /idea." },
   { id: "guide", name: "Agent guide", blurb: "Tells new chats which Plaza parts are on and how to use them." },
 ];

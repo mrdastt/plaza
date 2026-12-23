@@ -1,6 +1,6 @@
 {
   "name": "plaza",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "description": "See what a chat is doing, answer its questions, keep its links and track its tasks.",
   "license": "MIT",

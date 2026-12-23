@@ -1,4 +1,4 @@
-// The list of a chat's pins in the side panel, grouped by section. A row opens its pin and has
+// The list of a chat's pins, in the pins pill's popover and the side panel, grouped by section. A row opens its pin and has
 // Keep and Remove; a removed pin can be brought back for 6 s.
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { openExternalUrl } from "@getpaseo/plugin/client";
@@ -26,7 +26,7 @@ const requestId = () => `${Date.now().toString(36)}-${Math.random().toString(36)
 type Load = { status: "loading" } | { status: "error" } | { status: "ready"; snapshot: PinSnapshot };
 
 export function makePinList(client: PluginClientContext, counts: PinCounts) {
-  return function PinList({ workspaceId, agentId, theme, layout }: PartProps) {
+  return function PinList({ workspaceId, agentId, theme, layout, close }: PartProps) {
     const rev = useSyncExternalStore(counts.subscribe, () => counts.get(agentId).rev, () => 0);
     const [load, setLoad] = useState<Load>({ status: "loading" });
     const [undo, setUndo] = useState<{ id: string; title: string } | null>(null);
@@ -46,9 +46,13 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
 
     useEffect(() => {
       if (!undo) return;
-      const timer = setTimeout(() => setUndo(null), UNDO_MS);
+      const timer = setTimeout(() => {
+        setUndo(null);
+        counts.setUndoing(agentId, false);
+      }, UNDO_MS);
       return () => clearTimeout(timer);
     }, [undo]);
+    useEffect(() => () => counts.setUndoing(agentId, false), [agentId]);
 
     const run = async (work: () => Promise<PinSnapshot>, failed: string) => {
       setFailure(null);
@@ -75,7 +79,10 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
 
     const open = (pin: Pin) => {
       if (pin.url) void openExternalUrl(pin.url);
-      else if (pin.path) client.workspaceLayout(workspaceId).open({ panelId: "paseo/file", params: { path: pin.path } });
+      else if (pin.path) {
+        client.workspaceLayout(workspaceId).open({ panelId: "paseo/file", params: { path: pin.path } });
+        close?.(); // the popover would cover the file
+      }
     };
 
     const muted = theme.colors.foregroundMuted;
@@ -122,12 +129,17 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
         () => client.rpc(keepPin, { agentId, key: pin.key, instanceId: pin.instanceId, kept: !pin.kept }),
         "Couldn't change Keep. Try again.",
       );
-    const remove = (pin: Pin) =>
+    const remove = (pin: Pin) => {
+      // Before the call: the new count can arrive first, and the last pin would take the list and its Undo along.
+      counts.setUndoing(agentId, true);
+      let removed = false;
       void run(async () => {
         const result = await client.rpc(removePin, { agentId, key: pin.key, instanceId: pin.instanceId, requestId: requestId() });
+        removed = !!result.removal;
         if (alive.current) setUndo(result.removal);
         return result;
-      }, "Couldn't remove the pin. Try again.");
+      }, "Couldn't remove the pin. Try again.").then(() => removed || counts.setUndoing(agentId, false));
+    };
     const keepLabel = (pin: Pin) =>
       pin.kept ? `${pin.title} is kept. Press to let the chat remove it again` : `Keep ${pin.title}, so the chat can't remove it`;
 
@@ -219,7 +231,7 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
         ) : null}
         {!snapshot.on ? (
           <Text style={text("body", muted)}>Pins is off in Plaza settings.</Text>
-        ) : groups.length === 0 ? (
+        ) : groups.length === 0 && undo ? null : groups.length === 0 ? (
           <Text style={text("body", muted)}>
             No pins yet. When this chat makes something you will want to open again, a preview, a pull request or a report, it pins it here.
           </Text>
@@ -280,7 +292,7 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
               onPress={() => {
                 const id = undo.id;
                 setUndo(null);
-                void run(() => client.rpc(undoRemovePin, { agentId, removalId: id }), "Couldn't bring the pin back.");
+                void run(() => client.rpc(undoRemovePin, { agentId, removalId: id }), "Couldn't bring the pin back.").then(() => counts.setUndoing(agentId, false));
               }}
             >
               <Text style={text("label", theme.colors.foreground)}>Undo</Text>

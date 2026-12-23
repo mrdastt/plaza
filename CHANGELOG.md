@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Pins have a small pill of their own above the message box: "3 pins" opens the chat's pins, with Keep, remove and Undo. It shows only while the chat has pins.
+- Removing a chat's last pin keeps its Undo.
+- Opening a file pin from the popover closes the popover.
+
 ## 0.7.0
 
 First public release.

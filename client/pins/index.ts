@@ -1,4 +1,4 @@
-// The Pins part of the Plaza side panel (not the pill). Counts come from one subscription per host.
+// The Pins part: its own pill above the message box and its card in the side panel. Counts come from one subscription per host.
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { listPins, pinCounts } from "../../shared/rpc";
 import type { PlazaHost } from "../host";
@@ -18,11 +18,24 @@ export class PinCounts {
   get(agentId: string) {
     return this.value[agentId] ?? { count: 0, unread: 0, rev: 0 };
   }
+  /** Chats whose removed pin can still be brought back: their list stays, also after the last pin. */
+  private readonly undoing = new Set<string>();
+  setUndoing(agentId: string, on: boolean) {
+    if (this.undoing.has(agentId) === on) return;
+    if (on) this.undoing.add(agentId);
+    else this.undoing.delete(agentId);
+    for (const listener of this.listeners) listener();
+  }
+  hasList(agentId: string) {
+    return this.get(agentId).count > 0 || this.undoing.has(agentId);
+  }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   };
 }
+
+export const pinLabel = (count: number) => `${count} ${count === 1 ? "pin" : "pins"}`;
 
 export function pinsClientModule(client: PluginClientContext, host: PlazaHost): ClientModule {
   return {
@@ -36,7 +49,10 @@ export function pinsClientModule(client: PluginClientContext, host: PlazaHost): 
         name: "Pins",
         empty: "No pins yet. Links and files this chat makes are pinned here.",
         icon: "Pin",
+        pillLabel: pinLabel,
+        ownPill: true,
         count: (agentId) => counts.get(agentId).count,
+        hasContent: (agentId) => counts.hasList(agentId),
         ensure(agentId) {
           if (ensured.has(agentId)) return;
           ensured.add(agentId);

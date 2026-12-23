@@ -27,8 +27,10 @@ export interface PlazaPart {
   empty: string;
   icon: string;
   /** What the pill says when this part is the only one with something to show: "2 tasks". A part
-   * without one stays out of the pill and its popover and shows only in the side panel (Pins). */
+   * without one stays out of the pills and their popovers. */
   pillLabel?(count: number): string;
+  /** The part has a pill of its own instead of a place in the Plaza pill (Pins). */
+  ownPill?: boolean;
   count(agentId: string): number;
   /** Fetch a chat's data once, so the count is right before anything changed. */
   ensure?(agentId: string): void;
@@ -111,20 +113,23 @@ export function useHost(host: PlazaHost): PlazaPart[] {
   return host.list();
 }
 
-/** The parts that show in the pill and its popover: the ones with a pill label. */
-export const inPill = (parts: readonly PlazaPart[]) => parts.filter((part) => part.pillLabel);
+/** The parts of the Plaza pill and its popover, or with `own` the one part whose own pill it is. */
+export const inPill = (parts: readonly PlazaPart[], own?: ModuleId) =>
+  parts.filter((part) => part.pillLabel && (own ? part.id === own : !part.ownPill));
 
 /** Paseo cuts a pill's label at about this many characters. */
 export const PILL_MAX = 16;
 
 /** What the pill shows for a chat: null when nothing has a count. The label names the most
  * urgent part with something (a question first, then module order) and adds "+N" for the rest:
- * "1 question +3". The title lists everything. Parts without a pill label (Pins) never count. Amber while a part that needs the user has one. */
+ * "1 question +3". The title lists everything. A part with its own pill (Pins) counts only there: `own` names it.
+ * Amber while a part that needs the user has one. */
 export function pillFor(
   parts: readonly PlazaPart[],
   agentId: string,
+  own?: ModuleId,
 ): { label: string; title: string; icon: string; total: number; urgent: boolean } | null {
-  const shown = inPill(parts)
+  const shown = inPill(parts, own)
     .map((part) => ({ part, count: part.count(agentId) }))
     .filter((p) => p.count > 0)
     .sort((a, b) => Number(!!b.part.urgent) - Number(!!a.part.urgent));
@@ -132,8 +137,8 @@ export function pillFor(
   const [first, ...rest] = shown;
   const total = shown.reduce((sum, p) => sum + p.count, 0);
   const more = total - first.count;
-  const own = first.part.pillLabel!(first.count);
-  const label = more && `${own} +${more}`.length <= PILL_MAX ? `${own} +${more}` : own;
+  const words = first.part.pillLabel!(first.count);
+  const label = more && `${words} +${more}`.length <= PILL_MAX ? `${words} +${more}` : words;
   const title = [first, ...rest].map((p) => p.part.pillLabel!(p.count)).join(", ");
   return { label, title, icon: first.part.icon, total, urgent: !!first.part.urgent };
 }

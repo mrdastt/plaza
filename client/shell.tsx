@@ -1,5 +1,5 @@
-// The one Plaza pill above the message box and the one Plaza side panel. Both host the
-// parts of the modules that are on, and exist only while at least one part does.
+// The Plaza pill above the message box, the pill of a part that has its own (Pins), and the one Plaza
+// side panel. They host the parts of the modules that are on; a pill draws nothing without its parts.
 import type {
   PluginClientContext,
   PluginComposerPillItemProps,
@@ -19,6 +19,7 @@ import { Live, useLive } from "./live";
 import type { Cleanup } from "./runner";
 import { PanelSettings } from "./PanelSettings";
 import { PLUGIN_ICON } from "../shared/icon";
+import type { ModuleId } from "../shared/modules";
 import { font, icon, radius, rows, scaled, space, tabular, tint } from "./ui/tokens";
 
 export const PANEL_ID = "plaza";
@@ -93,15 +94,16 @@ export function closeOtherPlazaTabs(workspaceLayout: Pick<PluginWorkspaceLayout,
   for (const tab of plaza) if (tab.id !== tabId) workspaceLayout.close(tab.id);
 }
 
-/** Opens the Questions part, whatever fold was remembered: the user came for a question. */
-const unfoldQuestions = () => folds.set("questions", false);
+/** What the user presses a pill for: a waiting question, or a part with its own pill. It opens
+ * unfolded, whatever fold was remembered. */
+const isLead = (part: PlazaPart) => !!part.urgent || !!part.ownPill;
 
 /** A chat just asked a question: show Plaza in the right sidebar on that chat. Not on a phone:
  * opening a sidebar tab there shows Paseo's sidebar overlay over the chat (seen on app 0.21), and
  * the card is already at the end of the chat. A workspace this app doesn't know is left alone. */
 export function revealForQuestion(workspaceLayout: PluginWorkspaceLayout, agentId: string, compact: boolean) {
   if (compact) return;
-  unfoldQuestions();
+  folds.set("questions", false);
   try {
     workspaceLayout.open({ panelId: PANEL_ID, params: { agentId } }, { placement: { type: "explorer" } });
     workspaceLayout.explorer.show();
@@ -162,9 +164,8 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
     const { theme } = props;
     const empty = !hasContent(part, props.agentId);
     const panel = props.place === "panel";
-    // The pill was pressed for the question it names: it opens unfolded, whatever fold was remembered.
     const [closed, setClosed] = useState(false);
-    const lead = !panel && !!part.urgent;
+    const lead = !panel && isLead(part);
     const folded = lead ? empty || closed : folds.isFolded(part.id, empty);
     const fixed = empty || (!!part.folds && !part.folds.has(props.agentId));
     return (
@@ -182,24 +183,25 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
     );
   }
 
-  function PopoverBody(props: PluginPopoverProps & { workspaceId: string; agentId: string }) {
-    const { theme, layout, workspaceId, agentId, close } = props;
-    // The popover lists the pill's parts that have something, plus Tasks for its Add idea action.
-    // Pins shows only in the side panel.
-    const parts = inPill(partsForChat(useHost(host), useChatLabels(agentId))).filter((part) => part.HeaderAction || part.count(agentId) > 0);
+  function PopoverBody(props: PluginPopoverProps & { workspaceId: string; agentId: string; own?: ModuleId }) {
+    const { theme, layout, workspaceId, agentId, own, close } = props;
+    // The popover lists its pill's parts that have a count, plus Tasks for its Add idea action, and
+    // Pins while its last pin can be brought back.
+    const mine = inPill(partsForChat(useHost(host), useChatLabels(agentId)), own);
+    const parts = mine.filter((part) => part.HeaderAction || part.count(agentId) > 0 || (part.ownPill && hasContent(part, agentId)));
     return (
       <View style={{ flex: 1, minHeight: 0 }}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.s3, paddingVertical: space.s2, gap: space.s2 }}>
           {parts.map((part) => (
             <Part key={part.id} part={part} props={{ ...props, place: "popover", close }} />
           ))}
-          {parts.length ? null : <Text style={{ ...font(theme, "body"), color: theme.colors.foregroundMuted }}>Nothing is waiting for you.</Text>}
+          {parts.length ? null : <Text style={{ ...font(theme, "body"), color: theme.colors.foregroundMuted }}>{own && mine.length ? mine[0].empty : "Nothing is waiting for you."}</Text>}
         </ScrollView>
         <Pressable
           accessibilityRole="button"
           onPress={() => {
             close();
-            if (parts.some((part) => part.id === "questions")) unfoldQuestions();
+            for (const part of parts) if (isLead(part)) folds.set(part.id, false);
             openPlazaPanel(client.workspaceLayout(workspaceId), { agentId }, { asTab: layout.compact });
           }}
           style={({ pressed }) => ({
@@ -220,27 +222,29 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
     );
   }
 
-  // One popover component per chat, made once: the popover then knows its workspace and chat on
+  // One popover component per pill and chat, made once: the popover then knows its workspace and chat on
   // apps that don't pass them yet.
   const popovers = new Map<string, (props: PluginPopoverProps) => ReactElement>();
-  const popoverFor = (workspaceId: string, agentId: string) => {
-    const key = `${workspaceId}\n${agentId}`;
+  const popoverFor = (workspaceId: string, agentId: string, own?: ModuleId) => {
+    const key = `${workspaceId}\n${agentId}\n${own ?? ""}`;
     let Popover = popovers.get(key);
     if (!Popover) {
-      Popover = (props: PluginPopoverProps) => <PopoverBody {...props} workspaceId={workspaceId} agentId={agentId} />;
+      Popover = (props: PluginPopoverProps) => <PopoverBody {...props} workspaceId={workspaceId} agentId={agentId} own={own} />;
       popovers.set(key, Popover);
     }
     return Popover;
   };
 
-  function Pill({ workspaceId, agentId, openPopover, theme }: PluginComposerPillItemProps) {
-    useKeepTab({ on: useLive(keepTab), workspaceId, open: () => addTab(client.workspaceLayout(workspaceId), PANEL_ID, QUALIFIED_ID) });
+  function Pill({ workspaceId, agentId, openPopover, theme, own }: PluginComposerPillItemProps & { own?: ModuleId }) {
+    // The Plaza pill keeps the tab: it is mounted in every chat, also while it shows nothing.
+    const keep = useLive(keepTab);
+    useKeepTab({ on: keep && !own, workspaceId, open: () => addTab(client.workspaceLayout(workspaceId), PANEL_ID, QUALIFIED_ID) });
     const all = useHost(host);
     const parts = partsForChat(all, useChatLabels(agentId));
     useEffect(() => {
       for (const part of parts) part.ensure?.(agentId);
     }, [parts.map((p) => p.id).join(","), agentId]);
-    const pill = pillFor(parts, agentId);
+    const pill = pillFor(parts, agentId, own);
     const warning = theme.colors.statusWarning;
     const name = pill?.icon ?? "LayoutList";
     // Amber while a question waits: the icon takes the warning colour.
@@ -257,7 +261,7 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
         icon={pill.urgent ? UrgentIcon : pill.icon}
         label={pill.label}
         title={`${pill.title}. Open the list`}
-        onPress={() => openPopover(popoverFor(workspaceId, agentId))}
+        onPress={() => openPopover(popoverFor(workspaceId, agentId, own))}
       />
     );
   }
@@ -337,7 +341,12 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
     const cleanups: Cleanup[] = [];
     // Older apps have no composer pill items; the panel and the Command Center entry still work.
     if (typeof client.addComposerPillItem === "function")
-      cleanups.push(client.addComposerPillItem({ id: "plaza", title: "Plaza", Component: Pill }));
+      cleanups.push(
+        client.addComposerPillItem({ id: "plaza", title: "Plaza", Component: Pill }),
+        // Paseo keeps this order in its row: registered here, before any part's own items, a long status
+        // can't push the pins pill off a phone's screen. It draws nothing while Pins is off.
+        client.addComposerPillItem({ id: "pins", title: "Pins", Component: (props) => <Pill {...props} own="pins" /> }),
+      );
     cleanups.push(
       client.addCommandCenterItem({
         id: "open-panel",

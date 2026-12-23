@@ -168,7 +168,7 @@ describe("client modules", () => {
   const kinds = ["pill", "command", "panel", "row", "composer", "footer", "header", "chat-footer", "slash"];
   const snapshot = (fake: ReturnType<typeof fakeClient>) => Object.fromEntries(kinds.map((k) => [k, fake.count(k)]));
 
-  it("adds the pill, the Command Center entry and Pins counts when Pins is on, removes them when off, and adds them back once", () => {
+  it("adds the Plaza pill, the pins pill, the Command Center entry and Pins counts when Pins is on, removes them when off, and adds them back once", () => {
     const fake = fakeClient();
     const stop = contributeClient(fake.client as never);
     // The shared panel and the settings page stay while Plaza runs; the panel says why it's empty.
@@ -176,7 +176,7 @@ describe("client modules", () => {
     expect(fake.count("pill")).toBe(0);
 
     fake.emit("plaza.state", state({ pins: true }));
-    expect([fake.count("pill"), fake.count("command"), fake.count("panel")]).toEqual([1, 1, 1]);
+    expect([fake.count("pill"), fake.count("command"), fake.count("panel")]).toEqual([2, 1, 1]);
     expect(fake.isSubscribed("pins.counts")).toBe(true);
 
     fake.emit("plaza.state", state({}));
@@ -185,10 +185,33 @@ describe("client modules", () => {
 
     fake.emit("plaza.state", state({ pins: true }));
     fake.emit("plaza.state", state({ pins: true }));
-    expect([fake.count("pill"), fake.count("command"), fake.count("panel")]).toEqual([1, 1, 1]);
+    expect([fake.count("pill"), fake.count("command"), fake.count("panel")]).toEqual([2, 1, 1]);
 
     stop();
     expect([fake.count("pill"), fake.count("panel"), fake.count("settings")]).toEqual([0, 0, 0]);
+  });
+
+  it("takes the pins pill off the screen with the Pins switch, or while the registry Pins plugin is on, and brings it back", () => {
+    const fake = fakeClient();
+    const stop = contributeClient(fake.client as never);
+    act(() => fake.emit("plaza.state", state({ pins: true, tasks: true })));
+    const item = fake.client.addComposerPillItem.mock.calls.map((call) => (call as unknown[])[0] as { id: string; Component: ComponentType<Record<string, unknown>> }).find((c) => c.id === "pins")!;
+    let tree!: ReactTestRenderer;
+    act(() => void (tree = create(createElement(item.Component, { workspaceId: "w1", agentId: "a1", theme, openPopover: () => {} }))));
+    const counts = () => act(() => fake.emit("pins.counts", { chats: { a1: { count: 2, unread: 0, rev: 1 } } }));
+    counts();
+    expect(JSON.stringify(tree.toJSON())).toContain("2 pins");
+    const blocked = state({ tasks: true });
+    blocked.modules.pins = { on: true, active: false, reason: PINS_BLOCKED };
+    for (const off of [state({ tasks: true }), blocked]) {
+      act(() => fake.emit("plaza.state", off));
+      expect(tree.toJSON()).toBeNull();
+      act(() => fake.emit("plaza.state", state({ pins: true, tasks: true })));
+      counts();
+      expect(JSON.stringify(tree.toJSON())).toContain("2 pins");
+    }
+    act(() => tree.unmount());
+    stop();
   });
 
   it("opens Plaza in the right sidebar (the explorer) and shows it, from both Command Center entries", () => {
@@ -223,7 +246,7 @@ describe("client modules", () => {
     expect([fake.isSubscribed("questions.open"), fake.isSubscribed("tasks.counts")]).toEqual([false, true]);
 
     fake.emit("plaza.state", state({ status: true }));
-    expect([fake.count("slash"), fake.count("row"), fake.count("pill")]).toEqual([0, 1, 1]);
+    expect([fake.count("slash"), fake.count("row"), fake.count("pill")]).toEqual([0, 1, 2]);
     expect(fake.isSubscribed("status.all")).toBe(true);
 
     fake.emit("plaza.state", state({}));
@@ -235,18 +258,19 @@ describe("client modules", () => {
   it("follows the status placement switches without restarting Status", () => {
     const fake = fakeClient();
     const stop = contributeClient(fake.client as never);
-    // The Plaza pill is one pill item; the status above the message box is a second.
+    // The Plaza and pins pills are two pill items; the status above the message box is a third, after them.
     fake.emit("plaza.state", state({ status: true }, ["row"]));
-    expect([fake.count("row"), fake.count("pill"), fake.count("footer")]).toEqual([1, 1, 0]);
+    expect([fake.count("row"), fake.count("pill"), fake.count("footer")]).toEqual([1, 2, 0]);
     fake.emit("plaza.state", state({ status: true }, ["composer", "footer", "header"]));
-    expect([fake.count("row"), fake.count("pill"), fake.count("footer")]).toEqual([0, 2, 1]);
+    expect([fake.count("row"), fake.count("pill"), fake.count("footer")]).toEqual([0, 3, 1]);
+    expect(fake.client.addComposerPillItem.mock.calls.map((call) => ((call as unknown[])[0] as { id: string }).id)).toEqual(["plaza", "pins", "status"]);
     // A header button per workspace with a status.
     fake.emit("status.all", { workspaces: { w1: [entry("a1")], w2: [entry("a2")] } });
     expect(fake.count("header")).toBe(2);
     fake.emit("status.all", { workspaces: { w1: [entry("a1")] } });
     expect(fake.count("header")).toBe(1);
     fake.emit("plaza.state", state({ status: true }, []));
-    expect([fake.count("pill"), fake.count("footer"), fake.count("header")]).toEqual([1, 0, 0]);
+    expect([fake.count("pill"), fake.count("footer"), fake.count("header")]).toEqual([2, 0, 0]);
     stop();
   });
 

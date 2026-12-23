@@ -6,7 +6,7 @@ Status: a chat shows what it is doing in one line, a short summary when it ends,
 
 Questions: a chat asks you a decision with two to four answers and its own pick, and keeps working. The card shows under the chat; your answer reaches the chat as a message. After 24 hours without activity the question closes and the chat's pick stands.
 
-Pins: chats pin the links and files you will want to open again, such as a preview, a pull request or a report. Keep a pin so the chat can't remove it, or remove one and undo that. A project can list its own pins in `.paseo/pins.json`.
+Pins: chats pin the links and files you will want to open again, such as a preview, a pull request or a report. A small pill above the message box counts them and opens the list; they are in the side panel too. Keep a pin so the chat can't remove it, or remove one and undo that. A project can list its own pins in `.paseo/pins.json`.
 
 Tasks: the chat's to-do list and your ideas for it. Add an idea with "Add idea" in the panel, with /idea in the chat, or from the Command Center. "Tell agent" sends an idea to the chat once it finishes what it is doing.
 

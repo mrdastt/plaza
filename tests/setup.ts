@@ -36,6 +36,8 @@ vi.mock("@getpaseo/plugin/client", async (original) => {
   const { workspaces } = await import("./workspaces");
   return {
     ...(await original<object>()),
+    useSettings: () => ({ status: "loading" }),
+    useAgent: () => undefined,
     useWorkspace: (id: string, select: (workspace: unknown) => unknown) => (workspaces.has(id) ? select(workspaces.get(id)) : null),
   };
 });

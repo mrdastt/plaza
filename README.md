@@ -38,7 +38,7 @@ When a decision is yours, the chat asks and keeps working on its own pick. Tap a
 
 ### Pins
 
-Chats pin the links and files you will want to open again: a preview, a pull request, a report. You can also just ask: "pin the preview".
+Chats pin the links and files you will want to open again: a preview, a pull request, a report. You can also just ask: "pin the preview". A small pill above the message box ("3 pins") opens the list, and the Plaza panel has it too.
 
 <img src="assets/pins.png" width="400" alt="The Pins card with links and files in sections; one pin is kept">
 

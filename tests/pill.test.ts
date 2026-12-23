@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { inPill, PILL_MAX, pillFor, PlazaHost, type PlazaPart } from "../client/host";
-import { pinsClientModule } from "../client/pins";
+import { pinLabel, pinsClientModule } from "../client/pins";
 import { questionLabel } from "../client/questions";
 import { taskLabel } from "../client/tasks";
 
@@ -54,9 +54,20 @@ describe("the Plaza pill", () => {
 });
 
 describe("the pill's popover", () => {
-  it("lists no Pins section; Pins stays a part of the side panel", () => {
+  it("lists no Pins section; Pins has a pill of its own", () => {
     const tasks = part("tasks", 1);
     const parts = [part("questions", 1, { urgent: true }), pinsPart(4), tasks];
     expect(inPill(parts).map((p) => p.id)).toEqual(["questions", "tasks"]);
+    expect(inPill(parts, "pins").map((p) => p.id)).toEqual(["pins"]);
+  });
+});
+
+describe("the pins pill", () => {
+  it("counts the chat's pins in words, whatever else waits, and is hidden without any", () => {
+    expect([pinLabel(1), pinLabel(3)]).toEqual(["1 pin", "3 pins"]);
+    const parts = [part("questions", 1, { urgent: true }), pinsPart(3), part("tasks", 2)];
+    expect(pillFor(parts, "a1", "pins")).toEqual({ label: "3 pins", title: "3 pins", icon: "Pin", total: 3, urgent: false });
+    expect(pillFor(parts, "a2", "pins")).toBeNull();
+    expect(pillFor([part("tasks", 2)], "a1", "pins")).toBeNull();
   });
 });

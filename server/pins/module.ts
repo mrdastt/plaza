@@ -20,7 +20,7 @@ export function pinsModule(deps: {
     blocked: () => (deps.registryPinsOn() ? PINS_BLOCKED : null),
     tools: createPinTools(deps.store, deps.isOn),
     guideLine:
-      "- Pins: pin links and files the user will want to open again (pins_upsert, pins_apply; pins_list first). They show in the Plaza side panel while this chat is open.",
+      "- Pins: pin links and files the user will want to open again (pins_upsert, pins_apply; pins_list first). They show above the message box and in the Plaza side panel while this chat is open.",
     start() {
       let live = true;
       void importOnce(path.join(deps.dataDir, "pins"), pinsPluginDataDir(), path.join(deps.dataDir, "pins-import.json"))
