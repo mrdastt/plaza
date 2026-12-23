@@ -2,14 +2,16 @@
 
 A side panel for [Paseo](https://paseo.sh) that shows what a chat is doing, what it asks you, what it made and what is left to do.
 
-<img src="assets/panel.png" width="820" alt="A working chat with the Plaza panel beside it: the chat's status with 2 of 5 tasks done, its pins, its tasks and an idea">
+<a href="https://cdn.jsdelivr.net/gh/mrdastt/plaza@6767cf534524db95e1dab4eff51acb4bf121cd8d/plaza.mp4"><img src="assets/cover.png" width="820" alt="Know what every chat is doing: workspaces with a status under each name, a chat with a question, and the Plaza panel beside it"></a>
+
+[Watch the 30-second video](https://cdn.jsdelivr.net/gh/mrdastt/plaza@6767cf534524db95e1dab4eff51acb4bf121cd8d/plaza.mp4)
 
 ## Get started
 
 1. Install it on **each machine** whose chats should have it:
 
    ```bash
-   paseo plugin add git:mrdastt/plaza
+   paseo plugin add mrdastt/plaza
    ```
 
 2. Start a new chat. Chats get Plaza's tools when they open, so one that is already open doesn't have them yet.
@@ -28,19 +30,19 @@ Everything belongs to one chat: its status, its questions, its pins, its tasks a
 
 Each chat says what it is doing in one line, and leaves a short summary when it is done. The bar under it counts the chat's own tasks. Folding the card keeps the line and the bar, and hides only the earlier lines. The newest status also shows on the workspace's row in the sidebar. A chat in a workspace without a row shows its status above the message box.
 
-<img src="assets/status-rows.png" width="360" alt="Workspaces in Paseo's sidebar, each with a short status under its name">
+<img src="assets/status.png" width="640" alt="Workspaces in Paseo's sidebar, each with a short status under its name">
 
 ### Questions
 
 When a decision is yours, the chat asks and keeps working on its own pick. Tap an answer, write your own, or skip. Your answer goes to the chat as a message, after what it is doing now. A question closes by itself after 24 hours without activity in the chat, and the chat stays with its pick.
 
-<img src="assets/question.png" width="640" alt="A question card under a chat, with three answers, a field for your own words and Skip">
+<img src="assets/questions.png" width="640" alt="A question card under a chat, with three answers, a field for your own words and Skip">
 
 ### Pins
 
 Chats pin the links and files you will want to open again: a preview, a pull request, a report. You can also just ask: "pin the preview". A small pill above the message box ("3 pins") opens the list, and the Plaza panel has it too.
 
-<img src="assets/pins.png" width="400" alt="The Pins card with links and files in sections; one pin is kept">
+<img src="assets/pins.png" width="640" alt="The pins pill above the message box with its list open: links and files in sections">
 
 - **Keep** (the pin icon) stops the chat from removing a pin.
 - **×** removes one, and **Undo** brings it back for a few seconds.
@@ -64,11 +66,13 @@ A pin has a `url` or a `path`. `type` picks its icon: `app`, `review`, `docs`, `
 
 The list has this chat's tasks first, then your ideas. Tap a task to rename it, move it or remove it. If you change the chat's task, the chat is told and your change stays.
 
+<img src="assets/tasks.png" width="640" alt="The Tasks card with the chat's tasks and an idea that Tell agent can send">
+
 Have an idea while a chat works? Choose **Add idea**, or type `/idea` and the idea in the chat. **Tell agent** sends it to the chat once it finishes what it is doing.
 
 ### Phone
 
-<img src="assets/phone.png" width="300" alt="A chat on a phone with a question card at its end">
+<img src="assets/phone.png" width="640" alt="Two phones: the workspaces with their statuses, and a chat with a question card at its end">
 
 ## Settings
 

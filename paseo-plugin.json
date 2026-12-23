@@ -15,10 +15,12 @@
     ]
   ],
   "media": [
-    "assets/panel.png",
-    "assets/status-rows.png",
-    "assets/question.png",
+    "assets/cover.png",
+    "https://cdn.jsdelivr.net/gh/mrdastt/plaza@6767cf534524db95e1dab4eff51acb4bf121cd8d/plaza.mp4",
+    "assets/status.png",
+    "assets/questions.png",
     "assets/pins.png",
+    "assets/tasks.png",
     "assets/phone.png"
   ]
 }
