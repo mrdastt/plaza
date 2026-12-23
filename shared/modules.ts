@@ -1,5 +1,3 @@
-import { chatDefaults } from "./chat-defaults";
-
 // The Plaza modules: id, name, one line on what it adds. Order is the order on the settings
 // screen, in the pill and in the panel.
 export const MODULE_IDS = ["status", "questions", "pins", "tasks", "guide"] as const;
@@ -31,8 +29,7 @@ export const SKIP_LABEL = "plaza.skip";
 
 /** The modules a chat opted out of. Unknown names are ignored. */
 export function skippedModules(labels: Labels): ReadonlySet<ModuleId> {
-  const value = labels?.[SKIP_LABEL];
-  const names = value === undefined ? chatDefaults(labels) : value.split(",").map((name) => name.trim().toLowerCase());
+  const names = (labels?.[SKIP_LABEL] ?? "").split(",").map((name) => name.trim().toLowerCase());
   return new Set(MODULE_IDS.filter((id) => names.includes("all") || names.includes(id)));
 }
 

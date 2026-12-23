@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- No change in use. A chat opts out of Plaza's parts only with the `plaza.skip` label.
+
 ## 0.8.0
 
 - Pins have a small pill of their own above the message box: "3 pins" opens the chat's pins, with Keep, remove and Undo. It shows only while the chat has pins.

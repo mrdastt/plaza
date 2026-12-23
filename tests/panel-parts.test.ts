@@ -64,7 +64,9 @@ describe("the parts a chat shows", () => {
     expect(names({ "plaza.skip": "questions" })).toEqual(["tasks"]);
     expect(names({ "plaza.skip": "pins,tasks" })).toEqual(["questions"]);
     expect(names({ "plaza.skip": "all" })).toEqual([]);
+    // An empty value skips nothing: Paseo can't delete a label, so that is how one is taken off.
     expect(names({ "plaza.skip": "" })).toEqual(["questions", "tasks"]);
+    expect(names({ "other.label": "x" })).toEqual(["questions", "tasks"]);
   });
 
   it("shows Questions again for a normal chat, and while the chat is unknown", () => {
