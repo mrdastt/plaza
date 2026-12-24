@@ -24,11 +24,42 @@ export const statusEntrySchema = z.object({
   updatedAt: z.string(),
   /** Earlier steps, newest first, without the current one. */
   history: z.array(statusStepSchema),
-  /** Set while a stopped chat runs a new turn and hasn't set a status in it yet: `text` is from
-   * before. The turn's id (null when the host gave none); only that turn's end stops it again. */
+  /** Set while a stopped or done chat runs a new turn and hasn't set a status in it yet: the rest is
+   * from before. The turn's id (null when the host gave none); only that turn's end puts it back. */
   resumedIn: z.string().nullable().optional(),
+  /** When that turn started, for a done chat. Its entry stays "done" in storage, result and time as
+   * they were (so nothing can lose them); `shown` turns it into what people see. */
+  resumedAt: z.string().optional(),
 });
 export type StatusEntry = z.infer<typeof statusEntrySchema>;
+
+/** A done chat that runs a new turn without a status of its own yet. */
+export const isDoneResumed = (entry: StatusEntry) => entry.state === "done" && entry.resumedIn !== undefined;
+
+/** What a done chat says while a new turn runs and hasn't set a status. */
+export const WORKING_TEXT = "Working";
+
+/** The lines a done entry leaves behind: its last step, unless that says the same as the summary. */
+const lastStep = (entry: StatusEntry): StatusStep[] => (entry.text === entry.summary ? [] : [{ text: entry.text, at: entry.updatedAt }]);
+
+/** The lines before the one shown as now, newest first. */
+export const earlierLines = (entry: StatusEntry): StatusStep[] =>
+  (entry.state === "done" ? [...lastStep(entry), ...entry.history] : entry.history).slice(0, STATUS_HISTORY);
+
+/** An entry as clients and metadata get it: a done chat that runs again works, its result the first earlier line. */
+export function shown(entry: StatusEntry): StatusEntry {
+  if (!isDoneResumed(entry)) return entry;
+  const { resumedIn: _, resumedAt, ...old } = entry;
+  const result = old.summary ? [{ text: old.summary, at: old.updatedAt }] : [];
+  return {
+    ...old,
+    text: WORKING_TEXT,
+    state: "working",
+    summary: null,
+    updatedAt: resumedAt ?? old.updatedAt,
+    history: [...result, ...earlierLines(old)].slice(0, STATUS_HISTORY),
+  };
+}
 
 /** What sidebars read from workspace (and chat) metadata: small, no history. */
 export const statusMetadataSchema = z.object({

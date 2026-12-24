@@ -236,8 +236,8 @@ export default function contribute(server: PluginServerContext) {
     };
   });
 
-  // A turn that ends while the status still says "working" shows as stopped; the chat's next turn
-  // shows it as working again until that turn ends too. An archived chat's status and open
+  // A turn that ends while the status still says "working" shows as stopped. The next turn of a
+  // stopped or done chat shows it as working; if it ends without a new status, the old one is back. An archived chat's status and open
   // questions go.
   const removeTurnStartHook = server.addHook("agent.turn.before", async ({ agent, turnId }, { paseo }) => {
     useApi(paseo);
@@ -245,6 +245,7 @@ export default function contribute(server: PluginServerContext) {
     await questions.touch(agent.id);
   });
   const removeTurnHook = server.addHook("agent.turn.after", async ({ agent, turnId }, { paseo }) => {
+    status.running.delete(agent.id);
     useApi(paseo);
     if (runner.isActive("status") && agent.workspaceId) await status.turnEnded(agent.id, agent.workspaceId, turnId);
     await questions.touch(agent.id);

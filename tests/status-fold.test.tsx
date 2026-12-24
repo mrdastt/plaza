@@ -2,7 +2,7 @@
 import { type ComponentType, createElement } from "react";
 import { act, create, type ReactTestInstance } from "react-test-renderer";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { StatusEntry } from "../shared/status";
+import { shown, type StatusEntry } from "../shared/status";
 import { fakeClient } from "./fake";
 
 vi.mock("@getpaseo/plugin/client", () => ({
@@ -13,6 +13,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 
 const { PlazaHost } = await import("../client/host");
 const { statusClientModule } = await import("../client/status");
+const { statusSentence } = await import("../client/status/views");
 const { startShell } = await import("../client/shell");
 const { folds } = await import("../client/fold");
 
@@ -61,4 +62,18 @@ it("has nothing to fold without earlier lines: no chevron, no press", () => {
   expect(header(root).props).toMatchObject({ disabled: true, accessibilityLabel: "Status" });
   expect(chevrons(folded) - chevrons(root)).toBe(1);
   expect(words(root)).toContain("Running the tests");
+});
+
+it("says Working once for a done chat that runs again: no second line, no stopped note, screen readers too", () => {
+  const entry = shown({
+    agentId: "a1", chat: null, text: "Fixing the login", state: "done", summary: "Login fixed", updatedAt: "2026-12-22T10:00:00Z",
+    history: [], resumedIn: "t2", resumedAt: "2026-12-22T11:00:00Z",
+  });
+  const all = words(panel(entry));
+  expect(all.filter((w) => w === "Working")).toHaveLength(1);
+  expect(all.filter((w) => w === "Login fixed")).toHaveLength(1);
+  expect(all.indexOf("Login fixed")).toBe(all.indexOf("Earlier") + 1);
+  expect(all.join(" ")).not.toContain("before it stopped");
+  expect(statusSentence(entry)).toBe("Working");
+  expect(statusSentence({ state: "working", text: "Running the tests" })).toBe("Working: Running the tests");
 });

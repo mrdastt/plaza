@@ -5,9 +5,11 @@ import type { PaseoApi } from "@getpaseo/client";
 import { z } from "zod";
 import { DocStore } from "../doc-store";
 import {
+  isDoneResumed,
   latest,
   STATUS_HISTORY,
   STATUS_METADATA_KEY,
+  shown,
   type StatusEntry,
   statusEntrySchema,
   type StatusInput,
@@ -26,6 +28,8 @@ export interface StatusAgent {
 export class StatusService {
   private readonly store: DocStore<"workspaceId", StatusDoc>;
   private entries = new Map<string, StatusEntry[]>();
+  /** Chats whose turn started since Plaza did and hasn't ended. */
+  readonly running = new Set<string>();
   private readonly now: () => string;
 
   constructor(
@@ -42,7 +46,7 @@ export class StatusService {
   }
 
   all(): Record<string, StatusEntry[]> {
-    return Object.fromEntries([...this.entries].filter(([, list]) => list.length > 0));
+    return Object.fromEntries([...this.entries].filter(([, list]) => list.length > 0).map(([id, list]) => [id, list.map(shown)]));
   }
 
   /** Loads what is stored and puts it back into metadata (after the module was off). */
@@ -51,11 +55,29 @@ export class StatusService {
     this.entries = new Map(docs.map((doc) => [doc.workspaceId, doc.agents]));
     this.onChange();
     for (const doc of docs) void this.publish(doc.workspaceId, doc.agents.map((e) => e.agentId));
+    await this.settle(docs);
+  }
+
+  /** A turn that ended while Plaza wasn't there to hear it (a daemon restart, the part switched off)
+   * would leave its chat working for good: puts back the status of those that no longer run. */
+  private async settle(docs: readonly StatusDoc[]): Promise<void> {
+    const api = this.api();
+    if (!api) return;
+    for (const { workspaceId, agents } of docs)
+      for (const { agentId, resumedIn } of agents) {
+        if (resumedIn === undefined) continue;
+        const chat = await api.agents.ref(agentId).refresh().catch(() => undefined);
+        if (chat === undefined || chat?.agent.status === "running" || chat?.agent.status === "initializing") continue;
+        // Asked last: a turn that starts meanwhile may not show as running yet.
+        if (!this.running.has(agentId)) await this.turnEnded(agentId, workspaceId, resumedIn);
+      }
   }
 
   async set(agent: StatusAgent, input: StatusInput): Promise<StatusEntry> {
     const entry = await this.store.update(agent.workspaceId, (doc) => {
-      const old = doc.agents.find((e) => e.agentId === agent.id);
+      const stored = doc.agents.find((e) => e.agentId === agent.id);
+      // The first status after a reply to a done chat is a job of its own, also when it is done at once.
+      const old = stored && !isDoneResumed(stored) ? stored : undefined;
       const at = this.now();
       const done = input.done === true;
       // A new line pushes the current one into the history; `done` keeps the last line.
@@ -66,7 +88,7 @@ export class StatusService {
       const next: StatusEntry = {
         agentId: agent.id,
         chat: agent.title,
-        text: input.text ?? old?.text ?? "Finished",
+        text: input.text ?? old?.text ?? input.summary ?? "Finished",
         state: done ? "done" : "working",
         summary: done ? (input.summary ?? null) : null,
         updatedAt: at,
@@ -79,29 +101,38 @@ export class StatusService {
     return entry;
   }
 
-  /** A new turn started: a stopped status shows as working again until the turn ends. Done stays done. */
+  /** A new turn started: a stopped or done chat shows as working until it sets a status or the turn
+   * ends. A turn whose end never came (a restart) gives way to the new one. */
   async turnStarted(agentId: string, workspaceId: string, turnId: string | null): Promise<void> {
+    this.running.add(agentId);
     const changed = await this.store.update(workspaceId, (doc) => {
       const entry = doc.agents.find((e) => e.agentId === agentId);
-      if (!entry || entry.state !== "stopped") return { save: false, result: false };
-      entry.state = "working";
+      if (!entry || (entry.state === "working" && entry.resumedIn === undefined)) return { save: false, result: false };
       entry.resumedIn = turnId;
-      entry.updatedAt = this.now();
+      if (entry.state === "done") entry.resumedAt = this.now();
+      else {
+        entry.state = "working";
+        entry.updatedAt = this.now();
+      }
       return { save: true, result: true };
     });
     if (changed) void this.publish(workspaceId, [agentId]);
   }
 
-  /** The chat's turn ended while its status still said it was working. The end of an older turn
-   * that arrives after the next one started leaves a resumed status alone. */
+  /** The chat's turn ended while its status still said it was working: it stopped, or, done before
+   * that turn, is done as it was. The end of an older turn that arrives after the next one started
+   * leaves a resumed status alone. */
   async turnEnded(agentId: string, workspaceId: string, turnId: string | null = null): Promise<void> {
     const changed = await this.store.update(workspaceId, (doc) => {
       const entry = doc.agents.find((e) => e.agentId === agentId);
-      if (!entry || entry.state !== "working") return { save: false, result: false };
+      if (!entry || (entry.state !== "working" && !isDoneResumed(entry))) return { save: false, result: false };
       if (entry.resumedIn && turnId && entry.resumedIn !== turnId) return { save: false, result: false };
-      entry.state = "stopped";
+      if (entry.state === "working") {
+        entry.state = "stopped";
+        entry.updatedAt = this.now();
+      }
       delete entry.resumedIn;
-      entry.updatedAt = this.now();
+      delete entry.resumedAt;
       return { save: true, result: true };
     });
     if (changed) void this.publish(workspaceId, [agentId]);
@@ -118,9 +149,10 @@ export class StatusService {
   }
 
   /** Writes (or clears) the metadata sidebars read. Older hosts without metadata are skipped. */
-  private async publish(workspaceId: string, agentIds: readonly string[], list = this.entries.get(workspaceId) ?? []): Promise<void> {
+  private async publish(workspaceId: string, agentIds: readonly string[], stored = this.entries.get(workspaceId) ?? []): Promise<void> {
     const api = this.api();
     if (!api) return;
+    const list = stored.map(shown);
     const top = latest(list);
     try {
       await api.workspaces.ref(workspaceId).setMetadata({ [STATUS_METADATA_KEY]: top ? toMetadata(top) : null });

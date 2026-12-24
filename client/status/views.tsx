@@ -4,7 +4,7 @@
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef } from "react";
 import { Animated, Text, View } from "react-native";
-import type { StatusEntry, StatusState, TaskProgress } from "../../shared/status";
+import { earlierLines, type StatusEntry, type StatusState, type TaskProgress } from "../../shared/status";
 import type { PartProps } from "../host";
 import { WorkingDot } from "../ui/controls";
 import { useReducedMotion } from "../ui/motion";
@@ -18,10 +18,13 @@ export const STATE_ICON: Record<Exclude<StatusState, "working">, string> = { don
 export const statusWords = (s: { text: string; state: StatusState; summary?: string | null }) =>
   s.state === "done" ? (s.summary ?? s.text) : s.text;
 
-/** For screen readers and tooltips: says the state too. */
+const STATE_WORD: Record<StatusState, string> = { working: "Working", done: "Done", stopped: "Stopped" };
+
+/** For screen readers and tooltips: says the state too, once. */
 export function statusSentence(s: { text: string; state: StatusState; summary?: string | null }) {
-  const head = s.state === "done" ? "Done" : s.state === "stopped" ? "Stopped" : "Working";
-  return `${head}: ${statusWords(s)}`;
+  const head = STATE_WORD[s.state];
+  const words = statusWords(s);
+  return words === head ? head : `${head}: ${words}`;
 }
 
 export function StateMark({ state, theme, size = icon.inline }: { state: StatusState; theme: Theme; size?: number }) {
@@ -59,7 +62,6 @@ export function StatusLine(props: {
 
 export const progressLabel = (p: TaskProgress) => `${Math.min(p.done, p.total)} of ${p.total} ${p.total === 1 ? "task" : "tasks"} done`;
 
-const STATE_WORD: Record<StatusState, string> = { working: "Working", done: "Done", stopped: "Stopped" };
 /** A state's colour: the running accent, success once done, muted when stopped. */
 const stateColor = (state: StatusState, theme: Theme) =>
   state === "working" ? theme.colors.accent : state === "done" ? theme.colors.statusSuccess : theme.colors.foregroundMuted;
@@ -117,15 +119,12 @@ export function TaskBar({ progress, theme, state = "working" }: { progress?: Tas
   );
 }
 
-/** The lines before the one shown as now, newest first. */
-export const earlierLines = (entry: StatusEntry) =>
-  (entry.state === "done" ? [{ text: entry.text, at: entry.updatedAt }, ...entry.history] : entry.history).slice(0, 6);
-
 /** The full status of one chat: its state chip, now (or the summary) in heading weight, its tasks'
- * bar, and the lines before unless `folded`. */
+ * bar, and the lines before unless `folded`. Words that only repeat the chip ("Working") are left out. */
 export function StatusCard({ entry, theme, title, progress, folded }: { entry: StatusEntry; theme: Theme; title?: string | null; progress?: TaskProgress | null; folded?: boolean }) {
   const muted = theme.colors.foregroundMuted;
   const earlier = folded ? [] : earlierLines(entry);
+  const words = statusWords(entry);
   return (
     <View style={{ gap: space.s2 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.s2 }}>
@@ -136,9 +135,11 @@ export function StatusCard({ entry, theme, title, progress, folded }: { entry: S
           </Text>
         ) : null}
       </View>
-      <Text style={{ ...font(theme, "heading"), color: theme.colors.foreground }} numberOfLines={3}>
-        {entry.state === "done" ? (entry.summary ?? entry.text) : entry.text}
-      </Text>
+      {words === STATE_WORD[entry.state] ? null : (
+        <Text style={{ ...font(theme, "heading"), color: theme.colors.foreground }} numberOfLines={3}>
+          {words}
+        </Text>
+      )}
       <TaskBar progress={progress} theme={theme} state={entry.state} />
       {entry.state === "stopped" ? (
         <Text style={{ ...font(theme, "meta"), color: muted }}>The chat stopped here without finishing.</Text>

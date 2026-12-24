@@ -28,7 +28,7 @@ Everything belongs to one chat: its status, its questions, its pins, its tasks a
 
 ### Status
 
-Each chat says what it is doing in one line, and leaves a short summary when it is done. The bar under it counts the chat's own tasks. Folding the card keeps the line and the bar, and hides only the earlier lines. The newest status also shows on the workspace's row in the sidebar. A chat in a workspace without a row shows its status above the message box.
+Each chat says what it is doing in one line, and leaves a short summary when it is done. The bar under it counts the chat's own tasks. Folding the card keeps the line and the bar, and hides only the earlier lines. When you reply to a chat that was done, it shows as working again, and its old result waits under Earlier. The newest status also shows on the workspace's row in the sidebar. A chat in a workspace without a row shows its status above the message box.
 
 <img src="assets/status.png" width="640" alt="Workspaces in Paseo's sidebar, each with a short status under its name">
 
@@ -93,7 +93,7 @@ Settings > Plugins > Plaza has a switch for each part. Turning one off takes awa
 { "text": "Running the tests", "state": "working", "updatedAt": "2026-01-15T10:00:00.000Z" }
 ```
 
-`state` is `working`, `done` or `stopped`. The key is `null` when there is no status.
+`state` is `working`, `done` or `stopped`. While a done chat runs a new turn and has not set a status yet, it is `working` with the text "Working". The key is `null` when there is no status.
 
 **Keep Plaza out of a chat.** If your plugin starts chats, set the label `plaza.skip` on them. The value is `all`, or a comma list of `status`, `questions`, `pins`, `tasks` and `guide`, such as `questions,pins`. The chat gets no tools and no guide line for those parts, and the panel hides them while that chat is in view. An empty value skips nothing. A chat started by another agent never gets the questions tool.
 

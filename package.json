@@ -1,6 +1,6 @@
 {
   "name": "plaza",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "type": "module",
   "description": "See what a chat is doing, answer its questions, keep its links and track its tasks.",
   "license": "MIT",
@@ -24,11 +24,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@getpaseo/client": "0.21.1",
-    "zod": "^4.4.3"
+    "@getpaseo/client": "0.22.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.21.1",
+    "@getpaseo/plugin": "0.22.4",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^22.20.4",
     "@types/react": "~19.2.0",

@@ -13,7 +13,7 @@ import { useWorkspace } from "@getpaseo/plugin/client";
 import { ScrollView, SidebarRow, WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import type { StatusPlace } from "../../shared/settings";
-import type { StatusEntry } from "../../shared/status";
+import { earlierLines, type StatusEntry } from "../../shared/status";
 import { statusAll } from "../../shared/rpc";
 import type { PartProps, PlazaHost } from "../host";
 import { Live, plural, useLive } from "../live";
@@ -22,7 +22,7 @@ import { WorkingDot } from "../ui/controls";
 import { keepSubscribed } from "../subscribe";
 import { space, font } from "../ui/tokens";
 import { progressLive, type StatusMap, statusLive, workspaceStatus } from "./store";
-import { earlierLines, STATE_ICON, StatusCard, StatusLine, statusSentence, statusWords } from "./views";
+import { STATE_ICON, StatusCard, StatusLine, statusSentence, statusWords } from "./views";
 
 /** A header button's or row's words: short. */
 const shortLabel = (entry: Pick<StatusEntry, "text" | "state" | "summary">, max = 32) => {

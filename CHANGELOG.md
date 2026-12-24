@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Reply to a chat that was done, and it shows as working right away, with the old result first under Earlier. If the chat ends its turn without a new status, the old result comes back.
+- Chats are asked to set a new status and a new summary when you reply.
+
 ## 0.9.0
 
 - Discard on a question card, beside Skip: it closes the question without a message to the chat, so it costs no turn. The chat hears of it the next time it uses a Plaza tool.
