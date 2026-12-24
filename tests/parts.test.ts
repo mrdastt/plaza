@@ -111,6 +111,45 @@ describe("Status", () => {
 });
 
 describe("Questions", () => {
+  it("tells the chat of discarded questions in its next Plaza tool result, once, and sends nothing", async () => {
+    const { fake, stop } = await start();
+    const events = fake.subscribe("questions.open").events as { questions: Question[] }[];
+    const ask = async (question: string) => {
+      await fake.tool("question_ask", { question, options: ["Yes", "No"], recommended: 0 });
+      return events.at(-1)!.questions.at(-1)!.id;
+    };
+    await fake.call("questions.discard", { agentId: "a1", id: await ask("Ship today?") });
+    expect(events.at(-1)!.questions).toEqual([]);
+    expect((await fake.tool("status_set", { text: "Other chat" }, { id: "a2" })).text).toBe("Status shown.");
+    const line = 'The user discarded your question "Ship today?": no answer needed. Don\'t ask it again; carry on.';
+    expect((await fake.tool("status_set", { text: "Testing" })).text).toBe(`Status shown.\n${line}`);
+    expect((await fake.tool("status_set", { text: "Building" })).text).toBe("Status shown.");
+
+    // Two make one line; a result that is only data keeps it, and carries the line in both forms.
+    const [first, second] = [await ask("Ship today?"), await ask("Use SQLite?")];
+    await fake.call("questions.discard", { agentId: "a1", id: first });
+    await fake.call("questions.discard", { agentId: "a1", id: second });
+    const both = 'The user discarded your questions "Ship today?", "Use SQLite?": no answers needed. Don\'t ask them again; carry on.';
+    const pins = await fake.tool("pins_list", {});
+    const [data, ...rest] = pins.text!.split("\n");
+    expect(JSON.parse(data)).toMatchObject({ pins: [] });
+    expect(rest).toEqual([both]);
+    expect(pins.structuredContent).toMatchObject({ pins: [], note: both });
+    expect((await fake.tool("pins_list", {})).text).toBeUndefined();
+    expect(fake.sent).toEqual([]);
+    await stop();
+  });
+
+  it("keeps the news of a discard for the next call when a tool fails", async () => {
+    const { fake, stop } = await start();
+    const events = fake.subscribe("questions.open").events as { questions: Question[] }[];
+    await fake.tool("question_ask", { question: "Ship today?", options: ["Yes", "No"], recommended: 0 });
+    await fake.call("questions.discard", { agentId: "a1", id: events.at(-1)!.questions[0].id });
+    await expect(fake.tool("status_set", { text: "Testing" }, { workspaceId: null })).rejects.toThrow("needs a Paseo workspace");
+    expect((await fake.tool("status_set", { text: "Testing" })).text).toContain("The user discarded");
+    await stop();
+  });
+
   it("lets the chat go on, and sends the user's answer as a queued message", async () => {
     const { fake, stop } = await start();
     const events = fake.subscribe("questions.open").events as { questions: Question[] }[];

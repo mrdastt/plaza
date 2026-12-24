@@ -70,11 +70,11 @@ describe("a question nobody answers", () => {
     const { api, directory, open, stored, later } = setup();
     await open().ask(chat, input);
     const file = path.join(directory, readdirSync(directory)[0]);
-    const { skipped, expired, activeAt, custom, ...old } = stored()[0];
+    const { skipped, discarded, told, expired, activeAt, custom, ...old } = stored()[0];
     writeFileSync(file, JSON.stringify({ agentId: "a1", questions: [old] }));
     const s = open();
     await s.load();
-    expect(s.waiting()).toMatchObject([{ id: old.id, skipped: false, expired: false }]);
+    expect(s.waiting()).toMatchObject([{ id: old.id, skipped: false, discarded: false, expired: false }]);
     later(48);
     const stop = s.start(() => api);
     await expect.poll(() => s.waiting()).toEqual([]);
@@ -125,5 +125,60 @@ describe("an answer", () => {
     const second = await s.ask(chat, { ...input, question: "Ship today?" });
     await s.answer(api, "a1", first.id, { choice: 0 });
     expect(s.waiting().map((q) => q.id)).toEqual([second.id]);
+  });
+});
+
+describe("a discard", () => {
+  const LINE = 'The user discarded your question "Postgres or SQLite?": no answer needed. Don\'t ask it again; carry on.';
+
+  it("closes the question and sends nothing, also when Paseo can't reach the chat, and is still told after a restart", async () => {
+    const { fake, open, stored } = setup();
+    const { id } = await open().ask(chat, input);
+    const s = open();
+    await s.load();
+    await s.discard("a1", id);
+    expect(s.waiting()).toEqual([]);
+    expect(stored()[0]).toMatchObject({ discarded: true, skipped: false, answer: null, answeredAt: expect.any(String) });
+    const next = open();
+    await next.load();
+    expect(next.waiting()).toEqual([]);
+    expect(await next.news("a1")).toBe(LINE);
+    expect(await next.news("a1")).toBeNull();
+    expect(fake.sent).toEqual([]);
+  });
+
+  it("settles once while another device answers: the first one counts", async () => {
+    const { fake, api, open, stored } = setup();
+    const s = open();
+    const first = await s.ask(chat, input);
+    await Promise.all([s.discard("a1", first.id), s.answer(api, "a1", first.id, { choice: 0 })]);
+    expect(fake.sent).toEqual([]);
+    expect(stored()[0]).toMatchObject({ discarded: true, answer: null });
+    const second = await s.ask(chat, input);
+    await Promise.all([s.answer(api, "a1", second.id, { choice: 0 }), s.discard("a1", second.id)]);
+    expect(fake.sent).toHaveLength(1);
+    expect(stored()[1]).toMatchObject({ discarded: false, answer: 0 });
+  });
+
+  it("goes along to the chat that continues this one, unless it was told", async () => {
+    const { open } = setup();
+    const s = open();
+    const told = await s.ask(chat, { ...input, question: "Ship today?" });
+    await s.discard("a1", told.id);
+    await s.news("a1");
+    const { id } = await s.ask(chat, input);
+    await s.discard("a1", id);
+    await s.handOver("a1", "b1");
+    expect(s.waiting()).toEqual([]);
+    expect(await s.news("a1")).toBeNull();
+    expect(await s.news("b1")).toBe(LINE);
+  });
+
+  it("is kept until the chat heard of it, however many questions close after it", async () => {
+    const { api, open } = setup();
+    const s = open();
+    await s.discard("a1", (await s.ask(chat, input)).id);
+    for (let i = 0; i < 21; i++) await s.skip(api, "a1", (await s.ask(chat, { ...input, question: `Question ${i}?` })).id);
+    expect(await s.news("a1")).toBe(LINE);
   });
 });

@@ -75,12 +75,13 @@ export function fakeServer() {
       const result = (await hook?.(
         { request: { agentId: agent.id ?? "a1", purpose: "interactive", workspaceId: "w1", provider: "claude", labels: {}, tools: [], ...(agent.labels ? { labels: agent.labels } : {}) } },
         { paseo },
-      )) as { tools: { name: string; execute(input: unknown, context: unknown): Promise<{ isError?: boolean; text?: string }> }[] } | undefined;
+      )) as { tools: { name: string; execute(input: unknown, context: unknown): Promise<{ isError?: boolean; text?: string; structuredContent?: unknown }> }[] } | undefined;
       const tool = result?.tools.find((t) => t.name === name);
       if (!tool) throw new Error(`no tool ${name}`);
       return tool.execute(input, {
         agent: { id: "a1", workspaceId: "w1", title: "Fix login", ...agent },
         paseo,
+        signal: new AbortController().signal,
         notifications: { send: async () => ({ status: "sent", notificationId: "n1" }) },
       });
     },

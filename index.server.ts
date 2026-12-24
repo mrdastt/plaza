@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   addIdea,
   answerQuestion,
+  discardQuestion,
   skipQuestion,
   editTask,
   removeTask,
@@ -30,7 +31,7 @@ import { PinStore } from "./server/pins/store";
 import { PerChat } from "./server/per-chat";
 import { ModuleRunner, type ServerModule } from "./server/runner";
 import { channel } from "./server/channel";
-import { questionsModule } from "./server/questions/module";
+import { questionsModule, withNews } from "./server/questions/module";
 import { QuestionService } from "./server/questions/service";
 import { statusModule } from "./server/status/module";
 import { StatusService } from "./server/status/service";
@@ -165,6 +166,11 @@ export default function contribute(server: PluginServerContext) {
     await questions.skip(paseo, agentId, id);
     return { ok: true as const };
   });
+  server.handle(discardQuestion, async ({ agentId, id }) => {
+    need("questions", "Questions");
+    await questions.discard(agentId, id);
+    return { ok: true as const };
+  });
   server.handle(listTasks, async ({ agentId }) => {
     if (!runner.isActive("tasks")) return { on: false, tasks: [] };
     return { on: true, tasks: await tasks.list(agentId) };
@@ -225,7 +231,7 @@ export default function contribute(server: PluginServerContext) {
     if (!tools.length && !lines.length) return undefined;
     return {
       ...request,
-      tools: [...request.tools, ...tools],
+      tools: [...request.tools, ...tools.map((tool) => withNews(questions, tool))],
       ...(lines.length ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), lines.join("\n")] } : {}),
     };
   });

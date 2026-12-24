@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- Discard on a question card, beside Skip: it closes the question without a message to the chat, so it costs no turn. The chat hears of it the next time it uses a Plaza tool.
+
 ## 0.8.1
 
 - No change in use. A chat opts out of Plaza's parts only with the `plaza.skip` label.

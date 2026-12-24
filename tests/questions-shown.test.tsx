@@ -20,7 +20,7 @@ const { folds } = await import("../client/fold");
 
 const question = (id: string, agentId: string, more: Partial<Question> = {}): Question => ({
   id, agentId, workspaceId: "w1", chat: null, question: `Question ${id}?`, options: ["Yes", "No"], recommended: 0, askedAt: `2026-12-22T10:00:0${id}Z`,
-  answer: null, custom: null, skipped: false, expired: false, activeAt: null, parked: false, answeredAt: null, ...more,
+  answer: null, custom: null, skipped: false, discarded: false, told: false, expired: false, activeAt: null, parked: false, answeredAt: null, ...more,
 });
 const theme = { colors: new Proxy({}, { get: () => "#888888" }), fontSize: { base: 14 } };
 const layout = { compact: false };
@@ -95,6 +95,18 @@ describe("a waiting question", () => {
     act(() => button(popover, "Questions, 1. Hide").props.onPress());
     expect(words(popover)).not.toContain("Question 1?");
     expect(words(plaza.panel("a1"))).not.toContain("Question 1?");
+  });
+
+  it("is discarded or skipped from its own button, and says so when that failed", async () => {
+    const plaza = app([question("1", "a1")]);
+    const root = plaza.panel("a1");
+    act(() => button(root, "Skip this question").props.onPress());
+    expect(plaza.client.rpc).toHaveBeenLastCalledWith(expect.objectContaining({ name: "questions.skip" }), { agentId: "a1", id: "1" });
+    plaza.client.rpc.mockRejectedValueOnce(new Error("offline"));
+    const other = plaza.panel("a1");
+    await act(async () => void button(other, "Discard this question").props.onPress());
+    expect(plaza.client.rpc).toHaveBeenLastCalledWith(expect.objectContaining({ name: "questions.discard" }), { agentId: "a1", id: "1" });
+    expect(words(other)).toContain("Couldn't discard it. Try again.");
   });
 
   it("keeps the words and says so when an answer could not be sent", async () => {

@@ -83,7 +83,7 @@ describe("server modules", () => {
       tools: { name: string; execute(input: unknown, context: unknown): Promise<{ isError?: boolean; text?: string }> }[];
     };
     await fake.setSettings(settings(["pins", "status", "questions", "tasks"]));
-    const context = { agent: { id: "a1", workspaceId: "w1", title: null }, paseo: fake.paseo };
+    const context = { agent: { id: "a1", workspaceId: "w1", title: null }, paseo: fake.paseo, signal: new AbortController().signal };
     for (const [name, input, words] of [
       ["pins_list", {}, "Pins is off"],
       ["status_set", { text: "Testing" }, "Status is off"],

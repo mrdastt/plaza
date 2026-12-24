@@ -124,6 +124,13 @@ export const skipQuestion = defineRpc({
   output: z.object({ ok: z.literal(true) }),
 });
 
+/** The user discards a question: it closes unanswered, and the chat hears so only in its next Plaza tool result. */
+export const discardQuestion = defineRpc({
+  name: "questions.discard",
+  input: z.object({ agentId: chatIdSchema, id: z.string().min(1).max(64) }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
 /** Open (and all) tasks by chat; `rev` goes up on every saved change so an open list reads again. */
 export const taskCounts = defineSubscription({
   name: "tasks.counts",

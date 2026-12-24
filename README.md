@@ -34,7 +34,7 @@ Each chat says what it is doing in one line, and leaves a short summary when it 
 
 ### Questions
 
-When a decision is yours, the chat asks and keeps working on its own pick. Tap an answer, write your own, or skip. Your answer goes to the chat as a message, after what it is doing now. A question closes by itself after 24 hours without activity in the chat, and the chat stays with its pick.
+When a decision is yours, the chat asks and keeps working on its own pick. Tap an answer, write your own, or skip. Your answer goes to the chat as a message, after what it is doing now. Discard closes the question without a message; the chat hears of it the next time it uses a Plaza tool. A question closes by itself after 24 hours without activity in the chat, and the chat stays with its pick.
 
 <img src="assets/questions.png" width="640" alt="A question card under a chat, with three answers, a field for your own words and Skip">
 
