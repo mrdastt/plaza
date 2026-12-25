@@ -43,6 +43,9 @@ export type Question = z.infer<typeof questionSchema>;
 /** A question closes by itself once its chat did nothing for this long: the chat went on with its pick. */
 export const QUESTION_QUIET_MS = 24 * 60 * 60 * 1000;
 
+/** What an answer gets when its question closed another way first (another device, or by itself). */
+export const ALREADY_CLOSED = "This question was already closed.";
+
 /** The user's reply: one of the options, or their own words. */
 export const replySchema = z.union([
   z.object({ choice: z.number().int().min(0).max(3) }).strict(),

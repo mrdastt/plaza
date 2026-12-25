@@ -30,6 +30,9 @@ export const statusEntrySchema = z.object({
   /** When that turn started, for a done chat. Its entry stays "done" in storage, result and time as
    * they were (so nothing can lose them); `shown` turns it into what people see. */
   resumedAt: z.string().optional(),
+  /** Set while its turn is over but work it started (a command in the background, another chat) still runs:
+   * how many. The state stays "working", so readers that don't know this field show that. */
+  waitingOn: z.number().int().positive().optional(),
 });
 export type StatusEntry = z.infer<typeof statusEntrySchema>;
 
@@ -66,6 +69,7 @@ export const statusMetadataSchema = z.object({
   text: z.string(),
   state: statusStateSchema,
   updatedAt: z.string(),
+  waitingOn: z.number().int().positive().optional(),
 });
 export type StatusMetadata = z.infer<typeof statusMetadataSchema>;
 
@@ -83,11 +87,16 @@ export const toMetadata = (entry: StatusEntry): StatusMetadata => ({
   text: entry.state === "done" && entry.summary ? entry.summary : entry.text,
   state: entry.state,
   updatedAt: entry.updatedAt,
+  ...(entry.waitingOn ? { waitingOn: entry.waitingOn } : {}),
 });
 
-/** The newest entry of a workspace: what its row, header and metadata show. */
+/** In a turn first, then waiting for its own work, then the rest. */
+const rank = (entry: StatusEntry) => (entry.state !== "working" ? 0 : entry.waitingOn ? 1 : 2);
+
+/** What a workspace's row, header and metadata show: the chat that still works, the newest of several; when
+ * none does, the newest status. */
 export const latest = (entries: readonly StatusEntry[]): StatusEntry | null =>
-  entries.reduce<StatusEntry | null>((best, e) => (!best || e.updatedAt > best.updatedAt ? e : best), null);
+  entries.reduce<StatusEntry | null>((best, e) => (!best || rank(e) > rank(best) || (rank(e) === rank(best) && e.updatedAt > best.updatedAt) ? e : best), null);
 
 /** A chat's own tasks (not the user's ideas, not dropped ones): how many are done of how many. */
 export const taskProgressSchema = z.object({ done: z.number().int().nonnegative(), total: z.number().int().positive() });

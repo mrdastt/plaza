@@ -12,8 +12,8 @@ import { Live, plural, useLive } from "../live";
 import { openPlazaPanel } from "../shell";
 import { keepSubscribed } from "../subscribe";
 import type { ClientModule } from "../runner";
-import { TextButton } from "../ui/controls";
-import { font, icon, radius, rows, space, tabular, tint, UNDO_MS } from "../ui/tokens";
+import { LineIcon, TextButton } from "../ui/controls";
+import { breaks, font, icon, isLarge, radius, rows, scaled, space, tabular, tint, UNDO_MS } from "../ui/tokens";
 import { rowMeta, taskActions, taskGroups, type TaskAction } from "./groups";
 
 type Counts = Record<string, { open: number; all?: number; rev: number }>;
@@ -44,7 +44,7 @@ function ActionRow({ action, theme, compact }: { action: MenuAction; theme: Them
         backgroundColor: pressed || hovered ? theme.colors.surface2 : "transparent",
       })}
     >
-      <Icon name={action.icon} size={icon.inline} color={action.id === "remove" ? color : theme.colors.foregroundMuted} />
+      <Icon name={action.icon} size={scaled(theme, icon.inline)} color={action.id === "remove" ? color : theme.colors.foregroundMuted} />
       <Text style={{ ...font(theme, "label"), color }}>{action.label}</Text>
     </Pressable>
   );
@@ -65,13 +65,13 @@ function InlineMenu({ actions, theme }: { actions: MenuAction[]; theme: Theme })
 }
 
 /** Renames in place: Enter or leaving the field saves, Escape keeps the old words. */
-function RenameField({ task, theme, compact, onDone }: { task: Task; theme: Theme; compact: boolean; onDone(text: string | null): void }) {
+function RenameField({ task, theme, compact, onDone }: { task: Task; theme: Theme; compact: boolean; onDone(text: string | null, byKey: boolean): void }) {
   const [text, setText] = useState(task.text);
   const done = useRef(false);
-  const finish = (value: string | null) => {
+  const finish = (value: string | null, byKey = true) => {
     if (done.current) return;
     done.current = true;
-    onDone(value?.trim() || null);
+    onDone(value?.trim() || null, byKey);
   };
   return (
     <TextInput
@@ -79,7 +79,7 @@ function RenameField({ task, theme, compact, onDone }: { task: Task; theme: Them
       value={text}
       onChangeText={setText}
       onSubmitEditing={() => finish(text)}
-      onBlur={() => finish(text)}
+      onBlur={() => finish(text, false)}
       onKeyPress={(event: { nativeEvent: { key: string } }) => event.nativeEvent.key === "Escape" && finish(null)}
       selectTextOnFocus
       maxLength={300}
@@ -115,26 +115,29 @@ function Skeleton({ theme }: { theme: Theme }) {
   );
 }
 
-export function tasksClientModule(client: PluginClientContext, host: PlazaHost, openPanel: (workspaceId: string, agentId: string, asTab: boolean) => void): ClientModule {
+export function tasksClientModule(client: PluginClientContext, host: PlazaHost, openPanel: (workspaceId: string, agentId: string) => void): ClientModule {
   const counts = new Live<Counts>({});
   const countOf = (agentId: string) => counts.get()[agentId] ?? { open: 0, rev: 0 };
-  /** A new idea counts at once, so the part opens and its list reads again before the server's event. */
-  const added = (agentId: string) => {
-    const c = countOf(agentId);
-    counts.set({ ...counts.get(), [agentId]: { open: c.open + 1, all: (c.all ?? c.open) + 1, rev: c.rev + 1 } });
-  };
-
-  /** A change of the user's own: the list reads again before the server's event. */
+  /** A change of the user's own: the list reads again. The counts come from the server alone. */
   const changed = (agentId: string) => {
     const c = countOf(agentId);
     counts.set({ ...counts.get(), [agentId]: { ...c, rev: c.rev + 1 } });
   };
 
-  // The Add idea field is open (one per app: the panel and the popover show the same).
-  const adding = new Live(false);
+  // The chats whose Add idea field is open, with what is typed in it: the panel and the popover show the
+  // same, and it is there again after a look at another chat.
+  const adding = new Live<Record<string, string>>({});
+  const isAdding = (agentId: string) => agentId in adding.get();
+  const openField = (agentId: string) => isAdding(agentId) || adding.set({ ...adding.get(), [agentId]: "" });
+  const closeField = (agentId: string) => {
+    const { [agentId]: _closed, ...others } = adding.get();
+    adding.set(others);
+  };
+  /** The last request to open the field that was followed, by chat: coming back to a chat isn't a new one. */
+  const focused = new Map<string, string>();
   // The task the user just removed, for Undo. Kept outside the list, so the last task's Undo
   // stays while the part is otherwise empty.
-  const removed = new Live<{ agentId: string; id: string; text: string } | null>(null);
+  const removed = new Live<{ agentId: string; id: string; text: string; undo?: "sending" | "failed" } | null>(null);
   const subscribe = (listener: () => void) => {
     const unsubscribe = [counts, adding, removed].map((live) => live.subscribe(listener));
     return () => unsubscribe.forEach((u) => u());
@@ -143,28 +146,33 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
   /** "Removed “…” Undo" for a few seconds after a remove. */
   function UndoLine({ agentId, theme, layout }: PartProps) {
     const last = useLive(removed);
-    const [failed, setFailed] = useState(false);
     useEffect(() => {
-      if (!last) return;
+      if (!last || last.undo === "sending") return;
       const timer = setTimeout(() => removed.get() === last && removed.set(null), UNDO_MS);
       return () => clearTimeout(timer);
     }, [last]);
-    if (failed) return <Text style={{ ...font(theme, "meta"), color: theme.colors.statusDanger }}>Couldn't bring it back.</Text>;
     if (!last || last.agentId !== agentId) return null;
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.s2, minHeight: layout.compact ? rows.touch : 28 }}>
-        <Text style={{ ...font(theme, "meta"), color: theme.colors.foregroundMuted, flex: 1 }} numberOfLines={1}>
-          Removed “{last.text}”
+        <Text style={{ ...font(theme, "meta"), color: last.undo === "failed" ? theme.colors.statusDanger : theme.colors.foregroundMuted, flex: 1 }} numberOfLines={1}>
+          {last.undo === "failed" ? "Couldn't bring it back. Try again." : `Removed “${last.text}”`}
         </Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Undo: bring back ${last.text}`}
+          disabled={last.undo === "sending"}
           hitSlop={space.s2}
           onPress={() => {
-            removed.set(null);
+            const sending = { ...last, undo: "sending" as const };
+            removed.set(sending);
+            // Another task may have been removed meanwhile: its Undo stays.
+            const settle = (next: typeof last | null) => removed.get() === sending && removed.set(next);
             client.rpc(undoRemoveTask, { agentId, removalId: last.id }).then(
-              () => changed(agentId),
-              () => setFailed(true),
+              () => {
+                settle(null);
+                changed(agentId);
+              },
+              () => settle({ ...last, undo: "failed" }),
             );
           }}
         >
@@ -175,11 +183,12 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
   }
 
   /** The Tasks header's small action: opens the Add idea field (and the part, if folded). */
-  function AddIdeaAction({ theme, layout, focus }: PartProps) {
-    const open = useLive(adding);
+  function AddIdeaAction({ agentId, theme, layout, focus }: PartProps) {
+    const open = agentId in useLive(adding);
     useEffect(() => {
-      if (!focus?.startsWith("idea")) return;
-      adding.set(true);
+      if (!focus?.startsWith("idea") || focused.get(agentId) === focus) return;
+      focused.set(agentId, focus);
+      openField(agentId);
       folds.set("tasks", false);
     }, [focus]);
     return (
@@ -189,8 +198,9 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
         accessibilityState={{ expanded: open }}
         hitSlop={space.s2}
         onPress={() => {
-          adding.set(!open);
-          if (!open) folds.set("tasks", false);
+          if (open) return closeField(agentId);
+          openField(agentId);
+          folds.set("tasks", false);
         }}
         style={({ pressed }) => ({
           flexDirection: "row",
@@ -202,14 +212,17 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
           opacity: pressed ? 0.7 : 1,
         })}
       >
-        {open ? null : <Icon name="Plus" size={icon.inline} color={theme.colors.foregroundMuted} />}
-        <Text style={{ ...font(theme, "label"), color: theme.colors.foregroundMuted }}>{open ? "Close" : "Add idea"}</Text>
+        {open && !isLarge(theme) ? null : <Icon name={open ? "X" : "Plus"} size={scaled(theme, icon.inline)} color={theme.colors.foregroundMuted} />}
+        {/* With large text the name of the part needs the room. */}
+        {isLarge(theme) ? null : <Text style={{ ...font(theme, "label"), color: theme.colors.foregroundMuted }}>{open ? "Close" : "Add idea"}</Text>}
       </Pressable>
     );
   }
 
   function AddIdea({ agentId, theme, layout }: PartProps) {
-    const [text, setText] = useState("");
+    const text = useLive(adding)[agentId] ?? "";
+    // Not into a field that was closed meanwhile: that would open it again.
+    const setText = (value: string) => isAdding(agentId) && adding.set({ ...adding.get(), [agentId]: value });
     const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
     const submit = () => {
       const idea = text.trim();
@@ -217,7 +230,7 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
       setState("saving");
       client.rpc(addIdea, { agentId, text: idea }).then(
         () => {
-          added(agentId);
+          changed(agentId);
           setText("");
           setState("saved");
         },
@@ -262,10 +275,24 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
 
   /** One task or idea. A press (or long press) opens its actions: inline under the row on a wide
    * screen, Plaza's modal on a phone. The circle ticks a task done and back. */
-  function Row({ task, theme, compact, panel, agentId, onChange }: { task: Task; theme: Theme; compact: boolean; panel: boolean; agentId: string; onChange(task: Task): void }) {
+  function Row({ task, theme, compact, panel, agentId, menu, setMenu, onChange }: { task: Task; theme: Theme; compact: boolean; panel: boolean; agentId: string; menu: boolean; setMenu(open: boolean): void; onChange(task: Task): void }) {
     const [telling, setTelling] = useState<"idle" | "sending" | "failed">("idle");
-    const [menu, setMenu] = useState(false);
     const [renaming, setRenaming] = useState(false);
+    // Closing the actions or the rename field with the keyboard goes back to the task they belong to.
+    const row = useRef<{ focus?(): void } | null>(null);
+    const refocus = useRef(false);
+    useEffect(() => {
+      if (renaming || !refocus.current) return;
+      refocus.current = false;
+      row.current?.focus?.();
+    }, [renaming]);
+    const onKeyDown = (event: { key: string; preventDefault(): void; stopPropagation(): void }) => {
+      if (event.key !== "Escape" || !menu) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu(false);
+      row.current?.focus?.();
+    };
     const [failed, setFailed] = useState<string | null>(null);
     const muted = theme.colors.foregroundMuted;
     const closed = !isOpen(task);
@@ -306,9 +333,13 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
         action.id === "rename" ? (setMenu(false), setRenaming(true)) : action.id === "remove" ? remove() : edit({ state: action.state! }),
     }));
     const kind = isIdea ? "idea" : "task";
+    // One line of text is centred in the row; the icon stays on the first line when there are more.
+    const minHeight = compact ? rows.touch : 32;
+    const padTop = meta ? space.s1 : Math.max(space.s1, (minHeight - (font(theme, "body").lineHeight ?? 20)) / 2);
     return (
-      <View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.s2, minHeight: compact ? rows.touch : 32 }}>
+      // Only the web has a keyboard to listen to; phones ignore the prop.
+      <View {...({ onKeyDown } as object)}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.s2, minHeight }}>
           <Pressable
             accessibilityRole={isIdea ? undefined : "checkbox"}
             accessibilityLabel={isIdea ? undefined : task.state === "done" ? `Mark not done: ${task.text}` : `Mark done: ${task.text}`}
@@ -316,32 +347,35 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
             disabled={isIdea}
             hitSlop={space.s2}
             onPress={() => edit({ state: task.state === "done" ? "todo" : "done" })}
-            style={{ alignSelf: "flex-start", paddingTop: compact ? space.s3 : space.s2 - 1 }}
+            style={{ alignSelf: "flex-start", paddingTop: padTop }}
           >
-            <Icon name={STATE_ICON[task.state]} size={icon.inline} color={task.state === "doing" ? theme.colors.accent : task.state === "done" ? theme.colors.statusSuccess : muted} />
+            <LineIcon theme={theme} role="body" name={STATE_ICON[task.state]} color={task.state === "doing" ? theme.colors.accent : task.state === "done" ? theme.colors.statusSuccess : muted} />
           </Pressable>
           {renaming ? (
             <RenameField
               task={task}
               theme={theme}
               compact={compact}
-              onDone={(text) => {
+              onDone={(text, byKey) => {
+                refocus.current = byKey;
                 setRenaming(false);
                 if (text && text !== task.text) edit({ text });
               }}
             />
           ) : (
             <Pressable
+              ref={(node: unknown) => void (row.current = node as typeof row.current)}
               accessibilityRole="button"
               accessibilityLabel={task.text}
               accessibilityHint={`Shows what you can do with this ${kind}`}
               accessibilityState={{ expanded: menu }}
-              onPress={() => setMenu((v) => !v)}
+              onPress={() => setMenu(!menu)}
               onLongPress={() => setMenu(true)}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
                 flex: 1,
                 minWidth: 0,
-                paddingVertical: space.s1,
+                minHeight,
+                paddingVertical: padTop,
                 paddingHorizontal: space.s1,
                 marginHorizontal: -space.s1,
                 borderRadius: radius.r1,
@@ -349,8 +383,8 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
               })}
             >
               <Text
-                style={{ ...font(theme, "body"), color: closed ? muted : theme.colors.foreground, textDecorationLine: task.state === "dropped" ? "line-through" : "none" }}
-                numberOfLines={panel ? 3 : 1}
+                style={{ ...font(theme, "body"), color: closed ? muted : theme.colors.foreground, textDecorationLine: task.state === "dropped" ? "line-through" : "none", ...breaks }}
+                numberOfLines={menu && !compact ? undefined : panel ? 3 : 1}
               >
                 {task.text}
               </Text>
@@ -370,7 +404,7 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
               onPress={tell}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space.s1, minHeight: compact ? rows.touch : 28, opacity: pressed || telling === "sending" ? 0.6 : 1 })}
             >
-              <Icon name="Send" size={12} color={muted} />
+              <Icon name="Send" size={scaled(theme, 12)} color={muted} />
               <Text style={{ ...font(theme, "meta"), color: muted }}>{telling === "sending" ? "Telling…" : "Tell agent"}</Text>
             </Pressable>
           ) : null}
@@ -379,7 +413,7 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
         {compact ? (
           <Modal title={isIdea ? "Idea" : "Task"} open={menu} onOpenChange={setMenu}>
             <Modal.Content>
-              <Text style={{ ...font(theme, "body"), color: theme.colors.foreground }} numberOfLines={3}>
+              <Text style={{ ...font(theme, "body"), color: theme.colors.foreground, ...breaks }}>
                 {task.text}
               </Text>
               <View>
@@ -394,8 +428,8 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
     );
   }
 
-  /** A folded group of finished tasks: "Done · 3". */
-  function Finished({ label, tasks, theme, compact, row }: { label: string; tasks: Task[]; theme: Theme; compact: boolean; row(task: Task): ReactElement }) {
+  /** A folded group of the tasks that are done or dropped: "Finished · 3". */
+  function Finished({ tasks, theme, compact, row }: { tasks: Task[]; theme: Theme; compact: boolean; row(task: Task): ReactElement }) {
     const [open, setOpen] = useState(false);
     const muted = theme.colors.foregroundMuted;
     if (!tasks.length) return null;
@@ -407,9 +441,9 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
           onPress={() => setOpen((v) => !v)}
           style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space.s2, minHeight: compact ? rows.touch : 28, opacity: pressed ? 0.7 : 1 })}
         >
-          <Icon name={open ? "ChevronDown" : "ChevronRight"} size={icon.inline} color={muted} />
+          <Icon name={open ? "ChevronDown" : "ChevronRight"} size={scaled(theme, icon.inline)} color={muted} />
           <Text style={{ ...font(theme, "meta"), ...tabular, color: muted }}>
-            {label} · {tasks.length}
+            Finished · {tasks.length}
           </Text>
         </Pressable>
         {open ? tasks.map(row) : null}
@@ -422,8 +456,10 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
   function Section(props: PartProps) {
     const { workspaceId, agentId, place, theme, layout, close } = props;
     const rev = useSyncExternalStore(counts.subscribe, () => countOf(agentId).rev, () => 0);
-    const showField = useLive(adding);
+    const showField = agentId in useLive(adding);
     const [load, setLoad] = useState<Load>({ status: "loading" });
+    /** The task whose actions are open: one per list. */
+    const [menu, setMenu] = useState<string | null>(null);
     const alive = useRef(true);
     useEffect(() => () => void (alive.current = false), []);
     const fetchList = useCallback(() => {
@@ -449,7 +485,7 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
         <View style={{ gap: space.s2 }}>
           {field}
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.s2 }}>
-            <Icon name="TriangleAlert" size={icon.inline} color={theme.colors.statusWarning} />
+            <Icon name="TriangleAlert" size={scaled(theme, icon.inline)} color={theme.colors.statusWarning} />
             <Text style={{ ...font(theme, "body"), color: muted, flexShrink: 1 }}>Couldn't load the tasks.</Text>
             <TextButton theme={theme} compact={layout.compact} text="Retry" onPress={fetchList} />
           </View>
@@ -460,7 +496,7 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
     const replace = (task: Task) =>
       setLoad((old) => (old.status === "ready" ? { ...old, tasks: old.tasks.map((t) => (t.id === task.id ? task : t)) } : old));
     const row = (task: Task) => (
-      <Row key={task.id} task={task} theme={theme} compact={layout.compact} panel={panel} agentId={agentId} onChange={replace} />
+      <Row key={task.id} task={task} theme={theme} compact={layout.compact} panel={panel} agentId={agentId} menu={menu === task.id} setMenu={(open) => setMenu(open ? task.id : null)} onChange={replace} />
     );
     const g = taskGroups(load.tasks);
     // The popover shows the first few open ones; the side panel has the rest.
@@ -486,13 +522,13 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
             {group.tasks.map(row)}
           </View>
         ))}
-        {panel ? <Finished label="Done" tasks={g.closed} theme={theme} compact={layout.compact} row={row} /> : null}
+        {panel ? <Finished tasks={g.closed} theme={theme} compact={layout.compact} row={row} /> : null}
         {hidden > 0 ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => {
               close?.();
-              openPanel(workspaceId, agentId, layout.compact);
+              openPanel(workspaceId, agentId);
             }}
             hitSlop={space.s2}
           >
@@ -510,11 +546,10 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
       const removePart = host.add({
         id: "tasks",
         name: "Tasks",
-        empty: "No tasks yet. Add an idea, or the chat adds the steps of its job.",
         icon: "ListTodo",
         pillLabel: taskLabel,
         count: (agentId) => countOf(agentId).open,
-        hasContent: (agentId) => (countOf(agentId).all ?? countOf(agentId).open) > 0 || adding.get() || removed.get()?.agentId === agentId,
+        hasContent: (agentId) => (countOf(agentId).all ?? countOf(agentId).open) > 0 || isAdding(agentId) || removed.get()?.agentId === agentId,
         subscribe,
         Section,
         HeaderAction: AddIdeaAction,
@@ -528,7 +563,7 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
           const text = args.trim();
           if (!text) throw new Error("Write the idea after /idea.");
           await rpc(addIdea, { agentId: agent.id, text: text.slice(0, 300) });
-          added(agent.id);
+          changed(agent.id);
         },
       });
       const removeCommand = client.addCommandCenterItem({
@@ -546,7 +581,8 @@ export function tasksClientModule(client: PluginClientContext, host: PlazaHost, 
         removeSlash();
         removeCommand();
         counts.set({});
-        adding.set(false);
+        adding.set({});
+        focused.clear();
         removed.set(null);
       };
     },

@@ -51,10 +51,12 @@ const notifySchema = z
   })
   .strict();
 
+const title = z.string().trim().min(1).max(120);
+
 const upsertShape = z
   .object({
     key: pinKeySchema.describe("Stable purpose, such as dev-preview or review-pr. Reuse it to update."),
-    title: z.string().trim().min(1).max(120),
+    title,
     url: pinUrlSchema.optional().describe("An HTTP(S) link. Give url or path, not both."),
     path: pinPathSchema
       .optional()
@@ -84,6 +86,20 @@ const oneTarget = (value: { url?: string; path?: string }, context: z.Refinement
 export const upsertPinSchema = upsertShape.superRefine(oneTarget);
 export type PinInput = z.infer<typeof upsertPinSchema>;
 
+/** The same pin in a batch, without the descriptions: every chat pays for them, and pins_upsert has them. */
+const batchPinSchema = z
+  .object({
+    key: pinKeySchema,
+    title,
+    url: pinUrlSchema.optional(),
+    path: pinPathSchema.optional(),
+    type: pinTypeSchema.optional(),
+    section: pinKeySchema.nullable().optional(),
+    notify: z.object({ id: z.string().trim().min(1).max(128), reason: z.string().trim().min(1).max(240) }).strict().optional(),
+  })
+  .strict()
+  .superRefine(oneTarget);
+
 export const sectionInputSchema = z.object({ key: pinKeySchema, title: z.string().trim().min(1).max(80) }).strict();
 export const sectionSchema = sectionInputSchema.extend({ source: z.enum(["agent", "repo"]) });
 export type PinSection = z.infer<typeof sectionSchema>;
@@ -101,17 +117,16 @@ export const notifyPinSchema = z
 
 export const applyPinsSchema = z
   .object({
-    notify: z.array(notifyPinSchema).max(100).optional(),
+    notify: z.array(notifyPinSchema).max(100).optional().describe("instanceId from pins_list; expectedUrl: the pin's url or path."),
     sections: z
       .object({
         upsert: z.array(sectionInputSchema).max(100).optional(),
         remove: z.array(pinKeySchema).max(100).optional(),
       })
       .strict()
-      .optional()
-      .describe("Create or rename sections, or remove sections without deleting their pins."),
-    upsert: z.array(upsertPinSchema).max(100).optional().describe("Pins to create or update, in order."),
-    remove: z.array(pinKeySchema).max(100).optional().describe("Keys of pins to remove."),
+      .optional(),
+    upsert: z.array(batchPinSchema).max(100).optional(),
+    remove: z.array(pinKeySchema).max(100).optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -160,6 +175,21 @@ export const pinSchema = z
 export type Pin = z.infer<typeof pinSchema>;
 
 export const isUnread = (pin: Pin): boolean => pin.attention !== null && pin.attention.token !== pin.readAttentionToken;
+
+/** How many used notify ids a pin remembers, so a retried one stays quiet. */
+export const NOTIFY_IDS_KEPT = 20;
+
+/** A pin as a chat's tools return it: what it can use in its next call, nothing of our own bookkeeping. */
+export const pinForChat = ({ key, instanceId, title, url, path, type, section, kept, source }: Pin) => ({
+  key,
+  instanceId,
+  title,
+  ...(url === null ? { path } : { url }),
+  type,
+  section,
+  kept,
+  source,
+});
 
 /** What a pin points at, for the stale-list guard of notify. */
 export const pinTarget = (pin: Pick<Pin, "url" | "path">): string => pin.url ?? pin.path ?? "";

@@ -35,6 +35,8 @@ const missing = (doc: TaskDoc, id: string) => {
 export class TaskService {
   private readonly store: DocStore<"agentId", TaskDoc>;
   private counts: Record<string, { open: number; all: number; rev: number }> = {};
+  /** Ideas on their way to the chat: a second device's press waits for the first. */
+  private readonly telling = new Map<string, Promise<Task>>();
   private progress: Record<string, TaskProgress> = {};
   private readonly now: () => string;
 
@@ -63,7 +65,8 @@ export class TaskService {
   }
 
   async load(): Promise<void> {
-    for (const doc of await this.store.all()) this.count(doc);
+    // A chat that saved something meanwhile is newer than what was read here.
+    for (const doc of await this.store.all()) if (!this.counts[doc.agentId]) this.count(doc);
     this.onChange();
   }
 
@@ -154,7 +157,14 @@ export class TaskService {
   }
 
   /** Tells the chat about an idea once: the message waits for the chat's current turn to end. */
-  async tell(api: PaseoApi, agentId: string, id: string): Promise<Task> {
+  tell(api: PaseoApi, agentId: string, id: string): Promise<Task> {
+    const key = `${agentId}\n${id}`;
+    const run = this.telling.get(key) ?? this.tellNow(api, agentId, id).finally(() => this.telling.delete(key));
+    this.telling.set(key, run);
+    return run;
+  }
+
+  private async tellNow(api: PaseoApi, agentId: string, id: string): Promise<Task> {
     const task = (await this.store.read(agentId)).tasks.find((t) => t.id === id);
     if (!task) throw new Error("That task is gone.");
     if (task.told) return task;

@@ -39,7 +39,7 @@ import { tasksModule } from "./server/tasks/module";
 import { TaskService } from "./server/tasks/service";
 import { CONTINUES_LABEL, type ModuleId } from "./shared/modules";
 
-type Counts = Record<string, { count: number; unread: number; rev: number }>;
+type Counts = Record<string, { count: number; unread: number; error?: boolean; rev: number }>;
 
 export default function contribute(server: PluginServerContext) {
   const home = paseoHome();
@@ -70,11 +70,15 @@ export default function contribute(server: PluginServerContext) {
       sendCounts();
     },
   });
-  const recount = () =>
+  const recount = () => {
+    const before = counts;
     void store.allCounts().then((all) => {
-      counts = Object.fromEntries(Object.entries(all).map(([id, c]) => [id, { ...c, rev: (counts[id]?.rev ?? 0) + 1 }]));
+      // A chat that saved its pins meanwhile is newer than what was read here.
+      const read = Object.entries(all).filter(([id]) => counts[id]?.rev === before[id]?.rev);
+      counts = { ...counts, ...Object.fromEntries(read.map(([id, c]) => [id, { ...c, rev: (counts[id]?.rev ?? 0) + 1 }])) };
       sendCounts();
     }, (error) => console.error("plaza pins: counting failed", error));
+  };
 
   const isOn = (id: ModuleId) => () => runner.isActive(id);
 
@@ -242,12 +246,13 @@ export default function contribute(server: PluginServerContext) {
   const removeTurnStartHook = server.addHook("agent.turn.before", async ({ agent, turnId }, { paseo }) => {
     useApi(paseo);
     if (runner.isActive("status") && agent.workspaceId) await status.turnStarted(agent.id, agent.workspaceId, turnId);
+    await questions.reopen(agent.id);
     await questions.touch(agent.id);
   });
   const removeTurnHook = server.addHook("agent.turn.after", async ({ agent, turnId }, { paseo }) => {
-    status.running.delete(agent.id);
     useApi(paseo);
     if (runner.isActive("status") && agent.workspaceId) await status.turnEnded(agent.id, agent.workspaceId, turnId);
+    else status.running.delete(agent.id);
     await questions.touch(agent.id);
   });
   const removeArchiveHook = server.addHook("agent.archive.after", async ({ agent }, { paseo }) => {

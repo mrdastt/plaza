@@ -29,7 +29,7 @@ export default function contribute(client: PluginClientContext) {
     statusClientModule(client, host),
     questionsClientModule(client, host, (workspaceId, agentId, compact) => revealForQuestion(client.workspaceLayout(workspaceId), agentId, compact)),
     pinsClientModule(client, host),
-    tasksClientModule(client, host, (workspaceId, agentId, asTab) => openPlazaPanel(client.workspaceLayout(workspaceId), { agentId }, { asTab })),
+    tasksClientModule(client, host, (workspaceId, agentId) => openPlazaPanel(client.workspaceLayout(workspaceId), { agentId })),
   ]);
   const keepTab = new Live(false);
   const stopShell = startShell(client, host, keepTab);

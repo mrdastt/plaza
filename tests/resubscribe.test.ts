@@ -11,10 +11,8 @@ type Closed = (closed: { error?: Error }) => void;
 /** A client whose subscriptions the test can feed and close, as the daemon would. */
 function client() {
   const open = new Map<string, { onEvent(event: unknown): void; onClosed?: Closed }>();
-  const slash: { onSubmit(input: unknown): Promise<void> }[] = [];
   return {
     open,
-    slash,
     emit: (name: string, event: unknown) => open.get(name)?.onEvent(event),
     close: (name: string) => {
       const sub = open.get(name);
@@ -27,7 +25,7 @@ function client() {
         return () => open.delete(contract.name);
       }),
       rpc: vi.fn(async () => ({ task: {} })),
-      addSlashCommand: (command: { onSubmit(input: unknown): Promise<void> }) => (slash.push(command), () => {}),
+      addSlashCommand: () => () => {},
       addCommandCenterItem: () => () => {},
     },
   };
@@ -71,20 +69,5 @@ describe("after the daemon closes a subscription", () => {
     fake.close("tasks.counts");
     vi.advanceTimersByTime(60_000);
     expect(fake.context.subscribe).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("a new idea", () => {
-  it("opens the Tasks part at once, before the server's count arrives", async () => {
-    const fake = client();
-    const host = new PlazaHost();
-    tasksClientModule(fake.context as never, host, () => {}).start!();
-    const [tasksPart] = host.list();
-    fake.emit("tasks.counts", { chats: {} });
-    expect(hasContent(tasksPart, "a1")).toBe(false);
-
-    await fake.slash[0].onSubmit({ args: "fas", agent: { id: "a1" }, rpc: fake.context.rpc });
-    expect(hasContent(tasksPart, "a1")).toBe(true);
-    expect(tasksPart.count("a1")).toBe(1);
   });
 });

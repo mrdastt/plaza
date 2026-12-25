@@ -8,7 +8,7 @@ import { Platform, Pressable, Text, View } from "react-native";
 import { groupPins, isUnread, type Pin, type PinType, pinPlace } from "../../shared/pins";
 import { keepPin, listPins, type PinSnapshot, readPins, removePin, undoRemovePin } from "../../shared/rpc";
 import type { PartProps } from "../host";
-import { FAINT_OPACITY, icon, radius, rows, scaled, space, font, tint, UNDO_MS } from "../ui/tokens";
+import { breaks, icon, radius, rows, scaled, space, font, tint, UNDO_MS, wrap } from "../ui/tokens";
 import type { PinCounts } from "./index";
 
 const TYPE_ICON: Record<PinType, string> = {
@@ -174,7 +174,7 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
           >
             {glyph(iconFor(pin), typeIcon, muted)}
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={text("body", theme.colors.foreground)} numberOfLines={2}>
+              <Text style={text("body", theme.colors.foreground, breaks)} numberOfLines={2}>
                 {pin.title}
               </Text>
               <Text style={text("meta", muted)} numberOfLines={1}>
@@ -183,7 +183,7 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
               {unread && pin.attention ? (
                 <View style={{ flexDirection: "row", gap: space.s2, marginTop: space.s1 }}>
                   <View style={{ width: 2, borderRadius: 1, backgroundColor: theme.colors.accent }} />
-                  <Text style={text("meta", theme.colors.foreground, { flex: 1 })} numberOfLines={3}>
+                  <Text style={text("meta", theme.colors.foreground, wrap)}>
                     {pin.attention.reason}
                   </Text>
                 </View>
@@ -225,13 +225,13 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
       <View style={{ gap: space.s1 }}>
         {snapshot.repoError ? (
           <Line theme={theme}>
-            <Icon name="TriangleAlert" size={icon.inline} color={theme.colors.statusWarning} />
+            <Icon name="TriangleAlert" size={scaled(theme, icon.inline)} color={theme.colors.statusWarning} />
             <Text style={text("meta", theme.colors.foreground, { flex: 1 })}>{snapshot.repoError}</Text>
           </Line>
         ) : null}
         {!snapshot.on ? (
           <Text style={text("body", muted)}>Pins is off in Plaza settings.</Text>
-        ) : groups.length === 0 && undo ? null : groups.length === 0 ? (
+        ) : groups.length === 0 && (undo || snapshot.repoError) ? null : groups.length === 0 ? (
           <Text style={text("body", muted)}>
             No pins yet. When this chat makes something you will want to open again, a preview, a pull request or a report, it pins it here.
           </Text>
@@ -239,7 +239,7 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
           groups.map((group) => (
             <View key={group.section?.key ?? "-"} style={{ gap: 0 }}>
               {group.section ? (
-                <Text style={text("meta", muted, { marginTop: space.s2, opacity: FAINT_OPACITY })} numberOfLines={1}>
+                <Text style={text("meta", muted, { marginTop: space.s2 })} numberOfLines={1}>
                   {group.section.title}
                 </Text>
               ) : null}
@@ -250,7 +250,7 @@ export function makePinList(client: PluginClientContext, counts: PinCounts) {
         {layout.compact ? (
           <Modal title="Pin" open={menu !== null} onOpenChange={(open) => !open && setMenu(null)}>
             <Modal.Content>
-              <Text style={text("body", theme.colors.foreground)} numberOfLines={3}>
+              <Text style={text("body", theme.colors.foreground, breaks)}>
                 {menu?.title}
               </Text>
               <View>

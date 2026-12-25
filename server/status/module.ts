@@ -29,8 +29,7 @@ export function statusModule(deps: { service: StatusService; isOn: () => boolean
       }),
     ],
     start() {
-      void deps.service.load().catch((error) => console.error("plaza status: loading failed", error));
-      return () => deps.service.clearMetadata();
+      return deps.service.start();
     },
   };
 }

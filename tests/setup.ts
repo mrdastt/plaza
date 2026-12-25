@@ -1,5 +1,16 @@
+// Every test file gets a folder of its own, gone when it ends: Plaza never sees the data of a Paseo that runs here.
 // React Native and Paseo's UI kit don't load under Node; tests render plain host elements.
-import { vi } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, vi } from "vitest";
+
+const folder = mkdtempSync(path.join(tmpdir(), "plaza-tests-"));
+process.env.PLAZA_TEST_DIR = folder;
+process.env.PASEO_HOME = path.join(folder, "home");
+process.env.PASEO_PINS_DATA_DIR = path.join(folder, "their-pins");
+for (const dir of [process.env.PASEO_HOME, process.env.PASEO_PINS_DATA_DIR]) mkdirSync(dir);
+afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 3 }));
 
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },

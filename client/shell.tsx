@@ -69,16 +69,10 @@ export function chatInFocus(state: LayoutTabs, remembered: string | null): strin
 }
 
 /**
- * Opens the Plaza panel in Paseo's right sidebar (the explorer) and shows it. `asTab` (the phone
- * popover's "Open as a tab") opens it as a tab beside the chat instead. A workspace has one Plaza
- * tab: an open one is reused and turns to `agentId`.
+ * Opens the Plaza panel in Paseo's right sidebar (the explorer) and shows it; on a phone that slides in over
+ * the chat. A workspace has one Plaza tab: an open one is reused and turns to `agentId`.
  */
-export function openPlazaPanel(
-  workspaceLayout: PluginWorkspaceLayout,
-  params: { agentId?: string; focus?: string },
-  { asTab = false }: { asTab?: boolean } = {},
-) {
-  if (asTab) return void workspaceLayout.open({ panelId: PANEL_ID, params }, { placement: { type: "beside" } });
+export function openPlazaPanel(workspaceLayout: PluginWorkspaceLayout, params: { agentId?: string; focus?: string }) {
   workspaceLayout.open({ panelId: PANEL_ID, params }, { placement: { type: "explorer" } });
   workspaceLayout.explorer.show();
 }
@@ -93,10 +87,6 @@ export function closeOtherPlazaTabs(workspaceLayout: Pick<PluginWorkspaceLayout,
   if (!plaza.some((tab) => tab.id === tabId)) return;
   for (const tab of plaza) if (tab.id !== tabId) workspaceLayout.close(tab.id);
 }
-
-/** What the user presses a pill for: a waiting question, or a part with its own pill. It opens
- * unfolded, whatever fold was remembered. */
-const isLead = (part: PlazaPart) => !!part.urgent || !!part.ownPill;
 
 /** A chat just asked a question: show Plaza in the right sidebar on that chat. Not on a phone:
  * opening a sidebar tab there shows Paseo's sidebar overlay over the chat (seen on app 0.21), and
@@ -158,22 +148,19 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
   }
 
   /** One part. In the side panel a card of its own: header, then its section unless folded (Status
-   * folds only its earlier lines), or one line of what will appear while it is empty. In the popover a flat group. */
-  function Part({ part, props }: { part: PlazaPart; props: PartProps }) {
+   * folds only its earlier lines). In the popover a flat group. `lead`: what the user pressed the pill for; it
+   * opens unfolded, whatever fold was remembered. */
+  function Part({ part, lead = false, props }: { part: PlazaPart; lead?: boolean; props: PartProps }) {
     useFolds(folds);
     const { theme } = props;
     const empty = !hasContent(part, props.agentId);
     const panel = props.place === "panel";
     const [closed, setClosed] = useState(false);
-    const lead = !panel && isLead(part);
     const folded = lead ? empty || closed : folds.isFolded(part.id, empty);
     const fixed = empty || (!!part.folds && !part.folds.has(props.agentId));
     return (
       <View style={panel ? card(theme) : { gap: space.s1 }}>
         <Header part={part} folded={folded} empty={empty} fixed={fixed} onToggle={() => (lead ? setClosed(!closed) : folds.toggle(part.id))} props={props} />
-        {empty && panel ? (
-          <Text style={{ ...font(theme, "meta"), color: theme.colors.foregroundMuted, paddingBottom: space.s1 }}>{part.empty}</Text>
-        ) : null}
         {empty || (folded && !part.folds) ? null : (
           <View style={panel ? { paddingBottom: space.s1 } : { paddingLeft: icon.inline + space.s2 }}>
             <part.Section {...props} folded={folded} />
@@ -185,24 +172,26 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
 
   function PopoverBody(props: PluginPopoverProps & { workspaceId: string; agentId: string; own?: ModuleId }) {
     const { theme, layout, workspaceId, agentId, own, close } = props;
-    // The popover lists its pill's parts that have a count, plus Tasks for its Add idea action, and
-    // Pins while its last pin can be brought back.
+    // The popover lists its pill's parts that have a count, plus Tasks for its Add idea action, Pins
+    // while its last pin can be brought back, and Questions while it shows an answer that came too late.
     const mine = inPill(partsForChat(useHost(host), useChatLabels(agentId)), own);
-    const parts = mine.filter((part) => part.HeaderAction || part.count(agentId) > 0 || (part.ownPill && hasContent(part, agentId)));
+    const named = pillFor(mine, agentId, own)?.part;
+    const parts = mine.filter((part) => part.HeaderAction || part.count(agentId) > 0 || ((part.ownPill || part.urgent) && hasContent(part, agentId)));
+    const isLead = (part: PlazaPart) => part.id === named || !!part.ownPill;
     return (
       <View style={{ flex: 1, minHeight: 0 }}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.s3, paddingVertical: space.s2, gap: space.s2 }}>
           {parts.map((part) => (
-            <Part key={part.id} part={part} props={{ ...props, place: "popover", close }} />
+            <Part key={part.id} part={part} lead={isLead(part)} props={{ ...props, place: "popover", close }} />
           ))}
-          {parts.length ? null : <Text style={{ ...font(theme, "body"), color: theme.colors.foregroundMuted }}>{own && mine.length ? mine[0].empty : "Nothing is waiting for you."}</Text>}
+          {parts.length ? null : <Text style={{ ...font(theme, "body"), color: theme.colors.foregroundMuted }}>{own && mine.length ? `No ${mine[0].name.toLowerCase()} now.` : "Nothing is waiting for you."}</Text>}
         </ScrollView>
         <Pressable
           accessibilityRole="button"
           onPress={() => {
             close();
             for (const part of parts) if (isLead(part)) folds.set(part.id, false);
-            openPlazaPanel(client.workspaceLayout(workspaceId), { agentId }, { asTab: layout.compact });
+            openPlazaPanel(client.workspaceLayout(workspaceId), { agentId });
           }}
           style={({ pressed }) => ({
             flexDirection: "row",
@@ -216,7 +205,7 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
           })}
         >
           <Icon name="PanelRight" size={icon.inline} color={theme.colors.foregroundMuted} />
-          <Text style={{ ...font(theme, "label"), color: theme.colors.foreground }}>{layout.compact ? "Open as a tab" : "Open in side panel"}</Text>
+          <Text style={{ ...font(theme, "label"), color: theme.colors.foreground }}>Open in side panel</Text>
         </Pressable>
       </View>
     );
@@ -268,8 +257,6 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
 
   function Panel(props: PluginWorkspacePanelProps<{ agentId?: string; focus?: string }>) {
     const { theme, layout, workspaceId, params, revision, tab } = props;
-    // A new open with focus "idea" (Command Center) focuses the field again.
-    const focus = params.focus ? `${params.focus}:${revision}` : undefined;
     const parts = useHost(host);
     // Follows the chat on screen. Opened from "+" it has no chat; from the pill or the Command
     // Center it starts on the chat it was opened from.
@@ -281,10 +268,17 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
       if (params.agentId) setRemembered(params.agentId);
     }, [params.agentId, revision]);
     const agentId = chatInFocus(state, remembered);
+    // A new open with focus "idea" (Command Center) focuses the field again, in the chat it was opened for.
+    const focus = params.focus && params.agentId === agentId ? `${params.focus}:${revision}` : undefined;
     useEffect(() => {
       if (agentId) setRemembered(agentId);
     }, [agentId]);
     const visible = partsForChat(parts, useChatLabels(agentId));
+    useEffect(() => {
+      if (agentId) for (const part of visible) part.ensure?.(agentId);
+    }, [visible.map((p) => p.id).join(","), agentId]);
+    // Parts with nothing in them aren't drawn, but for the header of one that has an action (Add idea).
+    const drawn = agentId ? visible.filter((part) => part.HeaderAction || hasContent(part, agentId)) : [];
     return (
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
@@ -312,8 +306,11 @@ export function startShell(client: PluginClientContext, host: PlazaHost, keepTab
         {parts.length > 0 && !agentId ? (
           <Text style={{ ...font(theme, "body"), color: theme.colors.foregroundMuted }}>Open a chat to see its status, questions, pins and tasks.</Text>
         ) : null}
+        {agentId && visible.length > 0 && !visible.some((part) => hasContent(part, agentId)) ? (
+          <Text style={{ ...font(theme, "body"), color: theme.colors.foregroundMuted }}>Nothing here yet. It fills in while the chat works.</Text>
+        ) : null}
         {agentId
-          ? visible.map((part) => (
+          ? drawn.map((part) => (
               // Keyed by chat: nothing of the chat before stays on screen while the next one loads.
               <Part key={`${agentId}\n${part.id}`} part={part} props={{ ...props, agentId, place: "panel", focus }} />
             ))

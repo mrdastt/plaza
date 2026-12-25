@@ -50,6 +50,7 @@ function app(questions: Question[]) {
   return {
     open,
     client: fake.client,
+    ask: (next: Question[]) => fake.emit("questions.open", { questions: next }),
     workspaceLayout,
     /** The pill's label, and what a press opens. */
     pill(agentId: string) {
@@ -102,10 +103,11 @@ describe("a waiting question", () => {
     const root = plaza.panel("a1");
     act(() => button(root, "Skip this question").props.onPress());
     expect(plaza.client.rpc).toHaveBeenLastCalledWith(expect.objectContaining({ name: "questions.skip" }), { agentId: "a1", id: "1" });
-    plaza.client.rpc.mockRejectedValueOnce(new Error("offline"));
-    const other = plaza.panel("a1");
+    const again = app([question("1", "a1")]);
+    again.client.rpc.mockRejectedValueOnce(new Error("offline"));
+    const other = again.panel("a1");
     await act(async () => void button(other, "Discard this question").props.onPress());
-    expect(plaza.client.rpc).toHaveBeenLastCalledWith(expect.objectContaining({ name: "questions.discard" }), { agentId: "a1", id: "1" });
+    expect(again.client.rpc).toHaveBeenLastCalledWith(expect.objectContaining({ name: "questions.discard" }), { agentId: "a1", id: "1" });
     expect(words(other)).toContain("Couldn't discard it. Try again.");
   });
 
@@ -119,12 +121,92 @@ describe("a waiting question", () => {
     expect(words(root)).toContain("Couldn't send the answer. Try again.");
     expect(field().props.value).toBe("Neither");
   });
+
+  const field = (root: ReactTestInstance) => root.findAll((node) => (node.type as unknown) === "TextInput")[0];
+  const say = (root: ReactTestInstance, text: string) => act(() => field(root).props.onChangeText(text));
+
+  it("has one draft and one reply for all its cards", async () => {
+    vi.useFakeTimers();
+    const plaza = app([question("1", "a1")]);
+    const [panel, popover] = [plaza.panel("a1"), plaza.pill("a1").press()];
+    say(panel, "Neither");
+    expect(field(popover).props.value).toBe("Neither");
+    plaza.client.rpc.mockReturnValueOnce(new Promise(() => {}) as never);
+    act(() => field(popover).props.onSubmitEditing());
+    act(() => button(panel, "Answer No").props.onPress());
+    expect(plaza.client.rpc).toHaveBeenCalledTimes(1);
+    for (const card of [panel, popover]) {
+      expect(words(card)).toContain("Sending…");
+      expect(words(card).join()).not.toContain("until you answer");
+    }
+    act(() => void vi.advanceTimersByTime(5000));
+    for (const card of [panel, popover]) expect(words(card)).toContain("Not sent yet. It goes out once Paseo is connected again.");
+    vi.useRealTimers();
+  });
+
+  it("closed elsewhere, leaves the words that weren't sent in its place", async () => {
+    const plaza = app([question("1", "a1"), question("2", "a1")]);
+    const root = plaza.panel("a1");
+    const unsent = () => words(root).filter((text) => text.startsWith("Your answer wasn't sent"));
+    say(root, "Neither");
+    // Another device discarded it while this one was typing.
+    act(() => plaza.ask([question("2", "a1")]));
+    expect(words(root)).toContain("This question was already closed.");
+    expect(unsent()).toEqual(["Your answer wasn't sent: Neither"]);
+    act(() => button(root, "Close this notice").props.onPress());
+    expect(unsent()).toEqual([]);
+
+    plaza.client.rpc.mockRejectedValueOnce(new Error("This question was already closed."));
+    await act(async () => void button(root, "Answer No").props.onPress());
+    act(() => plaza.ask([]));
+    expect(unsent()).toEqual(["Your answer wasn't sent: No"]);
+  });
+
+  it("has the typed words back in its field when it comes back, but not a tapped answer", async () => {
+    const plaza = app([question("1", "a1"), question("2", "a2")]);
+    const root = plaza.panel("a1");
+    const notice = () => words(root).filter((text) => text.startsWith("Your answer wasn't sent"));
+    say(root, "My long answer");
+    // Its chat is archived, then written to.
+    act(() => plaza.ask([question("2", "a2")]));
+    expect(notice()).toHaveLength(1);
+    act(() => plaza.ask([question("1", "a1"), question("2", "a2")]));
+    expect([field(root).props.value, notice()]).toEqual(["My long answer", []]);
+
+    say(root, "");
+    plaza.client.rpc.mockRejectedValueOnce(new Error("That question is gone."));
+    act(() => plaza.ask([question("1", "a1")]));
+    await act(async () => {
+      button(root, "Answer No").props.onPress();
+      plaza.ask([]);
+    });
+    expect(notice()).toEqual(["Your answer wasn't sent: No"]);
+    act(() => plaza.ask([question("1", "a1")]));
+    expect([field(root).props.value, notice()]).toEqual(["", []]);
+  });
+
+  it("answered from here, goes without a notice", async () => {
+    const plaza = app([question("1", "a1")]);
+    const root = plaza.panel("a1");
+    say(root, "Neither");
+    await act(async () => void field(root).props.onSubmitEditing());
+    act(() => plaza.ask([]));
+    expect(words(root).join()).not.toContain("Your answer wasn't sent");
+  });
 });
 
 it("leaves Questions out of the pill and the panel of a chat that opted out", () => {
   const plaza = app([question("1", "quiet")]);
   expect(plaza.pill("quiet").label).toBeUndefined();
   expect(words(plaza.panel("quiet"))).not.toContain("Questions");
+});
+
+it("draws no empty part, and one line when the chat has nothing at all", () => {
+  const plaza = app([question("1", "a1")]);
+  const empty = words(plaza.panel("a2"));
+  expect(empty).toContain("Nothing here yet. It fills in while the chat works.");
+  expect(empty).not.toContain("Questions");
+  expect(words(plaza.panel("a1")).join()).not.toContain("Nothing here yet");
 });
 
 it("asks for a chat when none is in view, and lists nothing of the workspace", () => {

@@ -3,7 +3,8 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { QuestionService } from "../server/questions/service";
-import { fakeServer, scratch } from "./fake";
+import contributeServer from "../index.server";
+import { fakeServer, flush, scratch } from "./fake";
 
 const HOUR = 60 * 60 * 1000;
 const input = { question: "Postgres or SQLite?", options: ["Postgres", "SQLite"], recommended: 1 };
@@ -36,8 +37,8 @@ describe("a question nobody answers", () => {
     expect(s.waiting()).toEqual([]);
     expect(stored()[0]).toMatchObject({ expired: true, skipped: false, answer: null });
     expect(fake.sent).toEqual([]);
-    // A late tap from a screen that still shows it sends nothing.
-    await s.answer(api, "a1", stored()[0].id, { choice: 0 });
+    // A late tap from a screen that still shows it sends nothing, and says so.
+    await expect(s.answer(api, "a1", stored()[0].id, { choice: 0 })).rejects.toThrow("This question was already closed.");
     expect(fake.sent).toEqual([]);
   });
 
@@ -82,12 +83,47 @@ describe("a question nobody answers", () => {
   });
 });
 
+describe("a question of an archived chat", () => {
+  it("waits again once the chat runs again, unless a day went by without activity", async () => {
+    const { fake, api, open, later } = setup();
+    const s = open();
+    await s.ask(chat, { ...input, question: "An old one?" });
+    later(47);
+    const { id } = await s.ask(chat, input);
+    later(1);
+    await s.forget("a1");
+    expect(s.waiting()).toEqual([]);
+    await s.reopen("a1");
+    expect(s.waiting().map((q) => q.id)).toEqual([id]);
+    await s.answer(api, "a1", id, { choice: 0 });
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it("comes back with the first turn after it, through the plugin", async () => {
+    process.env.PASEO_HOME = scratch("plaza-home-");
+    process.env.PASEO_PINS_DATA_DIR = scratch("plaza-their-pins-");
+    const fake = fakeServer();
+    const stop = contributeServer(fake.server as never);
+    await flush();
+    const events = fake.subscribe("questions.open").events as { questions: unknown[] }[];
+    await fake.tool("question_ask", input);
+    const agent = { id: "a1", workspaceId: "w1" };
+    await fake.fire("agent.archive.after", { agent });
+    expect(events.at(-1)!.questions).toHaveLength(0);
+    await fake.fire("agent.turn.before", { agent, turnId: "t2" });
+    expect(events.at(-1)!.questions).toHaveLength(1);
+    await stop();
+  });
+});
+
 describe("an answer", () => {
   it("is sent once when two devices answer at the same moment: the first one counts", async () => {
     const { fake, api, open, stored } = setup();
     const s = open();
     const { id } = await s.ask(chat, input);
-    await Promise.all([s.answer(api, "a1", id, { choice: 0 }), s.answer(api, "a1", id, { choice: 1 }), s.skip(api, "a1", id)]);
+    const replies = await Promise.allSettled([s.answer(api, "a1", id, { choice: 0 }), s.answer(api, "a1", id, { choice: 0 }), s.answer(api, "a1", id, { choice: 1 }), s.skip(api, "a1", id)]);
+    // The same answer again is fine; another one is told that it didn't count.
+    expect(replies.map((r) => (r.status === "rejected" ? r.reason.message : "ok"))).toEqual(["ok", "ok", "This question was already closed.", "This question was already closed."]);
     expect(fake.sent.map((m) => m.text)).toEqual(['Answer to your question "Postgres or SQLite?": Postgres']);
     expect(stored()[0]).toMatchObject({ answer: 0, skipped: false });
   });
@@ -151,11 +187,11 @@ describe("a discard", () => {
     const { fake, api, open, stored } = setup();
     const s = open();
     const first = await s.ask(chat, input);
-    await Promise.all([s.discard("a1", first.id), s.answer(api, "a1", first.id, { choice: 0 })]);
+    await Promise.allSettled([s.discard("a1", first.id), s.answer(api, "a1", first.id, { choice: 0 })]);
     expect(fake.sent).toEqual([]);
     expect(stored()[0]).toMatchObject({ discarded: true, answer: null });
     const second = await s.ask(chat, input);
-    await Promise.all([s.answer(api, "a1", second.id, { choice: 0 }), s.discard("a1", second.id)]);
+    await Promise.allSettled([s.answer(api, "a1", second.id, { choice: 0 }), s.discard("a1", second.id)]);
     expect(fake.sent).toHaveLength(1);
     expect(stored()[1]).toMatchObject({ discarded: false, answer: 0 });
   });

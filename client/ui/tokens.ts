@@ -1,7 +1,7 @@
 // Plaza design tokens. Screen code takes sizes, spacing,
 // radii and durations from here and colours from Paseo's theme roles only.
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { TextStyle } from "react-native";
+import { Platform, type TextStyle } from "react-native";
 
 export const type = {
   title: { fontSize: 17, lineHeight: 24, fontWeight: "600" },
@@ -25,6 +25,9 @@ export function font(theme: Pick<PluginTheme, "fontSize">, role: keyof typeof ty
 /** An icon size at the user's interface size, so a glyph keeps its weight beside scaled text. */
 export const scaled = (theme: Pick<PluginTheme, "fontSize">, size: number) => Math.round((size * (theme.fontSize?.base ?? UI_BASE)) / UI_BASE);
 
+/** Text large enough that a header has no room for more than its name. */
+export const isLarge = (theme: Pick<PluginTheme, "fontSize">) => (theme.fontSize?.base ?? UI_BASE) > 16;
+
 /** The 4 px grid. */
 export const space = { s1: 4, s2: 8, s3: 12, s4: 16, s5: 20, s6: 24 } as const;
 
@@ -46,7 +49,10 @@ export const bar = { height: 6 } as const;
 /** How long a removed pin or task can be brought back from the list. */
 export const UNDO_MS = 6000;
 
-/** Faint text: muted at 70%. */
-export const FAINT_OPACITY = 0.7;
+/** A word longer than its line breaks. Phones do so by themselves; on the web it has to be said. */
+export const breaks = (Platform.OS === "web" ? { overflowWrap: "anywhere" } : {}) as TextStyle;
+
+/** Text beside something else in a row: it gives way, and a long word (a path, a link) breaks. */
+export const wrap = { flex: 1, minWidth: 0, ...breaks } as const;
 
 export const tabular: TextStyle = { fontVariant: ["tabular-nums"] };

@@ -3,7 +3,7 @@
 import type { PaseoApi } from "@getpaseo/client";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { answerMessage, discardLine, QUESTION_QUIET_MS, type Question, type QuestionInput, questionSchema, type Reply, skipMessage } from "../../shared/questions";
+import { ALREADY_CLOSED, answerMessage, discardLine, QUESTION_QUIET_MS, type Question, type QuestionInput, questionSchema, type Reply, skipMessage } from "../../shared/questions";
 import { DocStore } from "../doc-store";
 
 const docSchema = z.object({ agentId: z.string(), questions: z.array(questionSchema) });
@@ -77,26 +77,22 @@ export class QuestionService {
   }
 
   /** Sends the answer (an option or the user's own words) to the chat, then marks the question
-   * answered. Answering twice is a no-op. */
+   * answered. The same answer twice is a no-op. */
   answer(api: PaseoApi, agentId: string, id: string, reply: Reply): Promise<void> {
-    return this.settle(agentId, id, async (question) => {
+    return this.settle(agentId, id, "choice" in reply ? { answer: reply.choice } : { custom: reply.text }, async (question) => {
       if ("choice" in reply && reply.choice >= question.options.length) throw new Error("Pick one of the answers.");
       await this.send(api, agentId, answerMessage(question, reply));
-      return "choice" in reply ? { answer: reply.choice } : { custom: reply.text };
     });
   }
 
   /** The user skipped it: the chat hears so (and goes on with its pick); it counts as skipped. */
   skip(api: PaseoApi, agentId: string, id: string): Promise<void> {
-    return this.settle(agentId, id, async (question) => {
-      await this.send(api, agentId, skipMessage(question));
-      return { skipped: true };
-    });
+    return this.settle(agentId, id, { skipped: true }, (question) => this.send(api, agentId, skipMessage(question)));
   }
 
   /** The user discarded it: it closes and nothing is sent. The chat hears so from `news`. */
   discard(agentId: string, id: string): Promise<void> {
-    return this.settle(agentId, id, async () => ({ discarded: true }));
+    return this.settle(agentId, id, { discarded: true });
   }
 
   /** The line on discards the chat hasn't heard of, once; null when there are none. */
@@ -111,9 +107,9 @@ export class QuestionService {
   }
 
   /** One at a time per question, so two devices never send two answers. */
-  private async settle(agentId: string, id: string, how: (question: Question) => Promise<Partial<Question>>): Promise<void> {
+  private async settle(agentId: string, id: string, outcome: Partial<Question>, send?: (question: Question) => Promise<void>): Promise<void> {
     const key = `${agentId}\n${id}`;
-    const run = (this.settling.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => this.settleNow(agentId, id, how));
+    const run = (this.settling.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => this.settleNow(agentId, id, outcome, send));
     this.settling.set(key, run);
     try {
       await run;
@@ -122,13 +118,16 @@ export class QuestionService {
     }
   }
 
-  private async settleNow(agentId: string, id: string, how: (question: Question) => Promise<Partial<Question>>): Promise<void> {
+  private async settleNow(agentId: string, id: string, outcome: Partial<Question>, send?: (question: Question) => Promise<void>): Promise<void> {
     const doc = await this.store.read(agentId);
     const question = doc.questions.find((q) => q.id === id);
     if (!question) throw new Error("That question is gone.");
     if (question.parked) throw new Error("That question is gone.");
-    if (question.answeredAt !== null) return;
-    const outcome = await how(question);
+    if (question.answeredAt !== null) {
+      if (Object.entries(outcome).every(([key, value]) => question[key as keyof Question] === value)) return;
+      throw new Error(ALREADY_CLOSED);
+    }
+    await send?.(question);
     await this.store.update(agentId, (current) => {
       const target = current.questions.find((q) => q.id === id);
       if (!target || target.answeredAt !== null) return { save: false, result: undefined };
@@ -155,6 +154,17 @@ export class QuestionService {
       const open = doc.questions.filter(isWaiting);
       for (const q of open) q.parked = true;
       return { save: open.length > 0, result: undefined };
+    });
+  }
+
+  /** The chat runs again: the questions parked when it was archived wait again, unless they are older than a
+   * day without activity. */
+  async reopen(agentId: string): Promise<void> {
+    const quietSince = Date.parse(this.now()) - QUESTION_QUIET_MS;
+    await this.store.update(agentId, (doc) => {
+      const back = doc.questions.filter((q) => q.parked && q.answeredAt === null && [q.askedAt, q.activeAt].some((at) => at && Date.parse(at) > quietSince));
+      for (const q of back) q.parked = false;
+      return { save: back.length > 0, result: undefined };
     });
   }
 

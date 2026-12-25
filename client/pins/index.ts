@@ -6,7 +6,7 @@ import type { ClientModule } from "../runner";
 import { keepSubscribed } from "../subscribe";
 import { makePinList } from "./PinList";
 
-type Counts = Record<string, { count: number; unread: number; rev: number }>;
+type Counts = Record<string, { count: number; unread: number; error?: boolean; rev: number }>;
 
 export class PinCounts {
   private value: Counts = {};
@@ -15,7 +15,7 @@ export class PinCounts {
     this.value = next;
     for (const listener of this.listeners) listener();
   }
-  get(agentId: string) {
+  get(agentId: string): Counts[string] {
     return this.value[agentId] ?? { count: 0, unread: 0, rev: 0 };
   }
   /** Chats whose removed pin can still be brought back: their list stays, also after the last pin. */
@@ -26,8 +26,9 @@ export class PinCounts {
     else this.undoing.delete(agentId);
     for (const listener of this.listeners) listener();
   }
+  /** Also a mistake in the project's pins file: whoever wrote it should see it, before any pin. */
   hasList(agentId: string) {
-    return this.get(agentId).count > 0 || this.undoing.has(agentId);
+    return this.get(agentId).count > 0 || !!this.get(agentId).error || this.undoing.has(agentId);
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -47,7 +48,6 @@ export function pinsClientModule(client: PluginClientContext, host: PlazaHost): 
       const removePart = host.add({
         id: "pins",
         name: "Pins",
-        empty: "No pins yet. Links and files this chat makes are pinned here.",
         icon: "Pin",
         pillLabel: pinLabel,
         ownPill: true,

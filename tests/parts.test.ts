@@ -162,8 +162,8 @@ describe("Questions", () => {
     expect(fake.sent).toEqual([{ agentId: "a1", text: 'Answer to your question "Postgres or SQLite?": Postgres', options: { activeTurnBehavior: "queue" } }]);
     await flush();
     expect(events.at(-1)!.questions).toEqual([]);
-    // A second tap sends nothing more.
-    await fake.call("questions.answer", { agentId: "a1", id: question.id, choice: 1 });
+    // Another answer sends nothing more, and says so.
+    await expect(fake.call("questions.answer", { agentId: "a1", id: question.id, choice: 1 })).rejects.toThrow("This question was already closed.");
     expect(fake.sent).toHaveLength(1);
     await stop();
   });
@@ -186,7 +186,7 @@ describe("Questions", () => {
     await flush();
     expect(events.at(-1)!.questions).toEqual([]);
     // Skipped, not answered: a late tap sends nothing.
-    await fake.call("questions.answer", { agentId: "a1", id: ship.id, choice: 1 });
+    await expect(fake.call("questions.answer", { agentId: "a1", id: ship.id, choice: 1 })).rejects.toThrow("This question was already closed.");
     expect(fake.sent).toHaveLength(2);
     const stored = readdirSync(path.join(process.env.PASEO_HOME!, "plugin-data/plaza/chats/questions")).map((f) =>
       JSON.parse(readFileSync(path.join(process.env.PASEO_HOME!, "plugin-data/plaza/chats/questions", f), "utf8")),
@@ -233,6 +233,14 @@ describe("Tasks", () => {
     expect(fake.sent).toHaveLength(1);
     expect(fake.sent[0]).toMatchObject({ agentId: "a1", options: { activeTurnBehavior: "queue" } });
     expect(fake.sent[0].text).toContain("Try a dark logo");
+    await stop();
+  });
+
+  it("tells a chat about an idea once when two devices press at the same moment", async () => {
+    const { fake, stop } = await start();
+    const { task } = (await fake.call("tasks.idea", { agentId: "a1", text: "Try a dark logo" })) as { task: Task };
+    await Promise.all([1, 2].map(() => fake.call("tasks.tell", { agentId: "a1", id: task.id })));
+    expect(fake.sent).toHaveLength(1);
     await stop();
   });
 

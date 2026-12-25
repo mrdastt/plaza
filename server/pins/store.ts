@@ -9,6 +9,7 @@ import type { PinSnapshot } from "../../shared/rpc";
 import {
   applyPinsSchema,
   isUnread,
+  NOTIFY_IDS_KEPT,
   type Pin,
   type PinBatchInput,
   type PinInput,
@@ -18,7 +19,8 @@ import {
   sectionSchema,
   chatIdSchema,
 } from "../../shared/pins";
-import { readRepoConfig, reconcileRepo, type RepoRead } from "./repo-config";
+import { readStored } from "../doc-store";
+import { readRepoConfig, reconcileRepo } from "./repo-config";
 
 export const removalSchema = z.object({ id: z.string(), pin: pinSchema, index: z.number().int().nonnegative(), used: z.boolean() });
 type Removal = z.infer<typeof removalSchema>;
@@ -54,6 +56,9 @@ function freeKey(key: string, pins: readonly Pin[]): string {
 type UpsertResult = { status: "created" | "updated" | "unchanged"; pin: Pin; notified: boolean };
 type RemoveResult = { status: "removed"; pin: Pin } | { status: "absent"; key: string };
 
+/** A chat's pins in numbers; `error`: the project's pins file has a mistake. */
+type PinCounts = { count: number; unread: number; error?: boolean };
+
 export interface StoreOptions {
   directory: string;
   now?: () => string;
@@ -62,7 +67,7 @@ export interface StoreOptions {
   /** Whether repository pins are shown (the Pins setting). */
   repoPins?: () => boolean;
   /** Called after every saved change, with the chat's new counts. */
-  onChange?: (agentId: string, counts: { count: number; unread: number }) => void;
+  onChange?: (agentId: string, counts: PinCounts) => void;
 }
 
 export class PinStore {
@@ -92,9 +97,9 @@ export class PinStore {
     return { pins, sections, unreadCount: pins.filter(isUnread).length, repoError: repo ? document.repo.error : null };
   }
 
-  counts(document: PinDocument) {
+  counts(document: PinDocument): PinCounts {
     const view = this.view(document);
-    return { count: view.pins.length, unread: view.unreadCount };
+    return { count: view.pins.length, unread: view.unreadCount, ...(view.repoError ? { error: true } : {}) };
   }
 
   snapshot(agentId: string) {
@@ -102,7 +107,7 @@ export class PinStore {
   }
 
   /** Counts for every chat with a stored document, for the panel on first paint. */
-  async allCounts(): Promise<Record<string, { count: number; unread: number }>> {
+  async allCounts(): Promise<Record<string, PinCounts>> {
     let files: string[];
     try {
       files = await readdir(this.options.directory);
@@ -110,7 +115,7 @@ export class PinStore {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw error;
     }
-    const out: Record<string, { count: number; unread: number }> = {};
+    const out: Record<string, PinCounts> = {};
     for (const file of files.filter((f) => /^[a-f0-9]{64}\.json$/.test(f))) {
       try {
         const document = documentSchema.parse(JSON.parse(await readFile(path.join(this.options.directory, file), "utf8")));
@@ -122,15 +127,16 @@ export class PinStore {
     return out;
   }
 
-  async document(agentId: string): Promise<PinDocument> {
-    let text: string;
+  async document(agentId: string, change = false): Promise<PinDocument> {
+    let stored: unknown;
     try {
-      text = await readFile(this.filePath(agentId), "utf8");
+      stored = await readStored(this.filePath(agentId), change);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptyDocument(agentId);
       throw new Error("Could not read this chat's pins.", { cause: error });
     }
-    const document = documentSchema.parse(JSON.parse(text));
+    if (stored === undefined) return emptyDocument(agentId);
+    const document = documentSchema.parse(stored);
     if (document.agentId !== agentId) throw new Error("Stored pins belong to another chat.");
     return document;
   }
@@ -139,7 +145,7 @@ export class PinStore {
    * a key that is taken gets a number. Project pins come from their file instead. */
   absorb(agentId: string, from: PinItems): Promise<void> {
     return this.mutate(agentId, async () => {
-      const document = await this.document(agentId);
+      const document = await this.document(agentId, true);
       document.sections.push(...from.sections.filter((s) => s.source === "agent" && !document.sections.some((o) => o.key === s.key)));
       const known = new Set(document.sections.map((s) => s.key));
       for (const pin of from.pins) {
@@ -163,13 +169,11 @@ export class PinStore {
     chatIdSchema.parse(agentId);
     const root = this.options.workspaceRoot?.(agentId).catch(() => null);
     return this.mutate(agentId, async () => {
-      const document = await this.document(agentId);
+      const document = await this.document(agentId, true);
       if (this.options.workspaceRoot && this.showRepo()) {
         const folder = await root;
-        const read: RepoRead = folder
-          ? await readRepoConfig(folder)
-          : { kind: "error", message: "The workspace folder is not available. Pins from .paseo/pins.json were kept." };
-        if (reconcileRepo(document, read, this.now())) await this.save(document);
+        // Without a folder (Paseo couldn't say, or the chat has none) the project's pins stay as they were.
+        if (folder && reconcileRepo(document, await readRepoConfig(folder), this.now())) await this.save(document);
       }
       return operation(document);
     });
@@ -257,7 +261,7 @@ export class PinStore {
           notified && entry.notify ? { token: randomUUID(), notifiedAt: at, reason: entry.notify.reason } : (old?.attention ?? null),
         readAttentionToken: old?.readAttentionToken ?? null,
         // A notify on a new pin is used up without flagging it, so a retried create stays quiet.
-        consumedNotificationIds: [...(old?.consumedNotificationIds ?? []), ...((!old || notified) && entry.notify ? [entry.notify.id] : [])],
+        consumedNotificationIds: [...(old?.consumedNotificationIds ?? []), ...((!old || notified) && entry.notify ? [entry.notify.id] : [])].slice(-NOTIFY_IDS_KEPT),
       };
       if (index < 0) pins.push(pin);
       else pins[index] = pin;
@@ -278,7 +282,7 @@ export class PinStore {
         ...old,
         updatedAt: at,
         attention: { token: randomUUID(), notifiedAt: at, reason: entry.reason },
-        consumedNotificationIds: [...old.consumedNotificationIds, entry.id],
+        consumedNotificationIds: [...old.consumedNotificationIds, entry.id].slice(-NOTIFY_IDS_KEPT),
       };
       pins[index] = pin;
       notify.push({ status: "updated", pin, notified: true });

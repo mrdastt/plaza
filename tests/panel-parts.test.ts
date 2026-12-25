@@ -57,7 +57,7 @@ describe("the parts a chat shows", () => {
   const host = new PlazaHost();
   const client = { subscribe: () => () => {}, addChatFooterItem: () => () => {} };
   questionsClientModule(client as never, host).start!();
-  host.add({ id: "tasks", name: "Tasks", empty: "", icon: "ListTodo", pillLabel: String, count: () => 0, subscribe: () => () => {}, Section: () => null });
+  host.add({ id: "tasks", name: "Tasks", icon: "ListTodo", pillLabel: String, count: () => 0, subscribe: () => () => {}, Section: () => null });
   const names = (labels: Record<string, string> | null) => partsForChat(host.list(), labels).map((p) => p.id);
 
   it("hides the parts a chat's plaza.skip label names, all of them with \"all\"", () => {

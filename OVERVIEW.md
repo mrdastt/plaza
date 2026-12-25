@@ -6,7 +6,7 @@ Install it on each machine whose chats should have it, then start a new chat: ch
 
 ## What it does
 
-- **Status.** A chat says what it is doing in one line and leaves a short summary when it is done. Reply, and it shows as working again. You see it on the workspace's row in the sidebar and in the panel, with how many of the chat's tasks are done.
+- **Status.** A chat says what it is doing in one line and leaves a short summary when it is done. Reply, and it shows as working again; while something it started still runs, it says Waiting. You see it on the workspace's row in the sidebar and in the panel, with how many of the chat's tasks are done.
 - **Questions.** When a decision is yours, the chat asks with two to four answers and keeps working on its own pick. Tap an answer, write your own, skip or discard. Your answer or skip reaches the chat as a message; a discard sends none.
 - **Pins.** Chats pin the links and files you will want to open again, such as a preview, a pull request or a report. A small pill above the message box opens the list. Keep a pin, and the chat can't remove it.
 - **Tasks and ideas.** The chat's to-do list, with your own ideas under it. Add one while the chat works, and **Tell agent** sends it once the chat finishes what it is doing.

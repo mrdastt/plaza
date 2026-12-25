@@ -1,13 +1,12 @@
 // Fake server and client contexts: record what Plaza registers and let a test drive
 // settings, subscriptions and the open hook.
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { vi } from "vitest";
 
+/** A new empty folder in the test file's own one (tests/setup.ts), which goes when the file ends. */
 export function scratch(prefix = "wb-"): string {
-  const base = process.env.WB_TEST_TMP ?? path.join(process.env.TMPDIR ?? tmpdir());
-  return mkdtempSync(path.join(base, prefix));
+  return mkdtempSync(path.join(process.env.PLAZA_TEST_DIR!, prefix));
 }
 
 type Push = (event: unknown) => Promise<void>;
@@ -27,7 +26,7 @@ export function fakeServer() {
   const folders = new Map<string, string>();
   const write = (key: string) => async (patch: Record<string, unknown>) => void metadata.set(key, { ...metadata.get(key), ...patch });
   const paseo = {
-    workspaces: { ref: (id: string) => ({ refresh: async () => (folders.has(id) ? { workspaceDirectory: folders.get(id) } : null), setMetadata: write(`workspace:${id}`) }) },
+    workspaces: { ref: (id: string) => ({ refresh: async () => (folders.has(id) ? { workspaceDirectory: folders.get(id), metadata: metadata.get(`workspace:${id}`) } : { metadata: metadata.get(`workspace:${id}`) }), setMetadata: write(`workspace:${id}`) }) },
     agents: {
       list: async ({ filter }: { filter: { workspaceId: string } }) => ({
         entries: [...chats].flatMap(([id, chat]) =>
@@ -37,7 +36,7 @@ export function fakeServer() {
       }),
       ref: (id: string) => ({
         setMetadata: write(`agent:${id}`),
-        refresh: async () => (chats.get(id) === null ? null : { agent: { id, status: "idle", archivedAt: null, workspaceId: "w1", lastUserMessageAt: null, ...chats.get(id) } }),
+        refresh: async () => (chats.get(id) === null ? null : { agent: { id, status: "idle", archivedAt: null, workspaceId: "w1", lastUserMessageAt: null, metadata: metadata.get(`agent:${id}`), ...chats.get(id) } }),
         send: async (text: string, options: unknown) => void sent.push({ agentId: id, text, options }),
       }),
     },

@@ -28,13 +28,13 @@ Everything belongs to one chat: its status, its questions, its pins, its tasks a
 
 ### Status
 
-Each chat says what it is doing in one line, and leaves a short summary when it is done. The bar under it counts the chat's own tasks. Folding the card keeps the line and the bar, and hides only the earlier lines. When you reply to a chat that was done, it shows as working again, and its old result waits under Earlier. The newest status also shows on the workspace's row in the sidebar. A chat in a workspace without a row shows its status above the message box.
+Each chat says what it is doing in one line, and leaves a short summary when it is done. The bar under it counts the chat's own tasks. Folding the card keeps the line and the bar, and hides only the earlier lines. When you reply to a chat that was done, it shows as working again, and its old result waits under Earlier. When its turn is over but something it started still runs, such as a long build, it says Waiting. The workspace's row in the sidebar shows the chat that is still working, or else the newest status. A chat in a workspace without a row shows its status above the message box.
 
 <img src="assets/status.png" width="640" alt="Workspaces in Paseo's sidebar, each with a short status under its name">
 
 ### Questions
 
-When a decision is yours, the chat asks and keeps working on its own pick. Tap an answer, write your own, or skip. Your answer goes to the chat as a message, after what it is doing now. Discard closes the question without a message; the chat hears of it the next time it uses a Plaza tool. A question closes by itself after 24 hours without activity in the chat, and the chat stays with its pick.
+When a decision is yours, the chat asks and keeps working on its own pick. Tap an answer, write your own, or skip. Your answer goes to the chat as a message, after what it is doing now. Discard closes the question without a message; the chat hears of it the next time it uses a Plaza tool. A question closes by itself after 24 hours without activity in the chat, and the chat stays with its pick. If it closes while you type, your words stay on screen for five minutes.
 
 <img src="assets/questions.png" width="640" alt="A question card under a chat, with three answers, a field for your own words and Skip">
 
@@ -78,22 +78,22 @@ Have an idea while a chat works? Choose **Add idea**, or type `/idea` and the id
 
 Settings > Plugins > Plaza has a switch for each part. Turning one off takes away its tools and its place on screen at once, and keeps its data. You can also choose:
 
-- where the status shows: the sidebar row, above the message box (always, or only in chats without a sidebar row), in the workspace header, or at the bottom of the sidebar
+- where the status shows: on the sidebar row, above the message box (always, or only when there is no sidebar row), in the workspace header, or at the bottom of the sidebar
 - whether Plaza keeps a tab in the right panel. It is added once per workspace on each device, so a tab you close stays closed
-- whether a new question opens the panel
+- whether the panel opens when a chat asks a question
 - whether a project's own pins show
 
 **Agent guide** adds a few lines to new chats that explain the parts that are on. Chats use Plaza much less without it.
 
 ## For plugin authors
 
-**Read a chat's status.** Plaza writes `plaza.status` to the metadata of the workspace (its newest status) and of each chat:
+**Read a chat's status.** Plaza writes `plaza.status` to the metadata of the workspace (the chat that still works, or else the newest status) and of each chat:
 
 ```json
 { "text": "Running the tests", "state": "working", "updatedAt": "2026-01-15T10:00:00.000Z" }
 ```
 
-`state` is `working`, `done` or `stopped`. While a done chat runs a new turn and has not set a status yet, it is `working` with the text "Working". The key is `null` when there is no status.
+`state` is `working`, `done` or `stopped`. While a done chat runs a new turn and has not set a status yet, it is `working` with the text "Working". `waitingOn` is there only while the chat's turn is over and work it started still runs: how many things it waits for. `state` is then still `working`. The key is `null` when there is no status.
 
 **Keep Plaza out of a chat.** If your plugin starts chats, set the label `plaza.skip` on them. The value is `all`, or a comma list of `status`, `questions`, `pins`, `tasks` and `guide`, such as `questions,pins`. The chat gets no tools and no guide line for those parts, and the panel hides them while that chat is in view. An empty value skips nothing. A chat started by another agent never gets the questions tool.
 
@@ -105,7 +105,7 @@ Plaza sends nothing to outside services. It has no analytics and starts no other
 
 **It reads:**
 
-- through Paseo: each chat's id, title, workspace and labels, when a turn starts or ends, and the workspace's folder. It does not read your messages.
+- through Paseo: each chat's id, title, workspace and labels, when a turn starts or ends, whether work it started still runs, and the workspace's folder. It does not read your messages.
 - `.paseo/pins.json` in a workspace's folder
 - `config.json` in Paseo's home folder and the id in each plugin's manifest, to see whether the registry's Pins plugin is on
 - that plugin's pins in `~/.local/share/paseo-pins`, once, to copy them over

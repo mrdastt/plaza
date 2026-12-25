@@ -5,7 +5,7 @@ import { Icon, Loading } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import { folds, useFolds } from "./fold";
 import { ModuleSwitches, usePlazaSettings } from "./SettingsScreen";
-import { font, icon, radius, rows, space } from "./ui/tokens";
+import { font, icon, radius, rows, scaled, space } from "./ui/tokens";
 
 const FOLD = "settings";
 
@@ -28,9 +28,9 @@ export function PanelSettings({ client, theme, layout }: { client: PluginClientC
           opacity: pressed ? 0.7 : 1,
         })}
       >
-        <Icon name="Settings" size={icon.inline} color={muted} />
+        <Icon name="Settings" size={scaled(theme, icon.inline)} color={muted} />
         <Text style={{ ...font(theme, "label"), color: muted, flex: 1 }}>Settings</Text>
-        <Icon name={folded ? "ChevronRight" : "ChevronDown"} size={icon.inline} color={muted} />
+        <Icon name={folded ? "ChevronRight" : "ChevronDown"} size={scaled(theme, icon.inline)} color={muted} />
       </Pressable>
       {folded ? null : <Body client={client} theme={theme} layout={layout} />}
     </View>
@@ -57,7 +57,7 @@ function Body({ client, theme, layout }: { client: PluginClientContext } & Pick<
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space.s1, minHeight: layout.compact ? rows.touch : 28, opacity: pressed ? 0.7 : 1 })}
       >
         <Text style={{ ...font(theme, "label"), color: muted }}>All Plaza settings</Text>
-        <Icon name="ArrowRight" size={icon.inline} color={muted} />
+        <Icon name="ArrowRight" size={scaled(theme, icon.inline)} color={muted} />
       </Pressable>
     </View>
   );

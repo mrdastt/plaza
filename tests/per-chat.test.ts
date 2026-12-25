@@ -220,6 +220,31 @@ describe("a chat that continues another one", () => {
     await stop();
   });
 
+  it("takes them when the record of who took what is damaged, and nothing removed since the old move comes back", async () => {
+    old("pins", "w1", pinDoc([pin("a"), pin("b")]));
+    old("tasks", "w1", { next: 3, tasks: [task("t1", "One", "a1"), task("t2", "Two", "a1")] });
+    let plaza = await start({ a1: { workspaceId: "w1" } });
+    await vi.waitFor(async () => expect([await plaza.keys("a1"), await plaza.texts("a1")]).toEqual([["a", "b"], ["One", "Two"]]));
+    await plaza.fake.tool("pins_remove", { key: "a" });
+    await plaza.fake.call("tasks.remove", { agentId: "a1", id: "t1" });
+    await plaza.stop();
+    const record = path.join(data, "per-chat.json");
+    writeFileSync(record, "");
+
+    plaza = await start({ a1: { workspaceId: "w1" } });
+    await vi.waitFor(() => expect(Object.keys(JSON.parse(readFileSync(record, "utf8")).moved)).toHaveLength(2));
+    expect([await plaza.keys("a1"), await plaza.texts("a1")]).toEqual([["b"], ["Two"]]);
+    expect(readdirSync(data).filter((f) => f.startsWith("per-chat.json.broken-"))).toHaveLength(1);
+    await archive(plaza.fake, "a1");
+    await open(plaza.fake, "b1", "a1");
+    await vi.waitFor(async () => expect([await plaza.keys("b1"), await plaza.texts("b1")]).toEqual([["b"], ["Two"]]));
+    await plaza.stop();
+    // Nor at the start after that.
+    plaza = await start({ a1: { workspaceId: "w1", archivedAt: at }, b1: { workspaceId: "w1" } });
+    expect([await plaza.keys("a1"), await plaza.keys("b1")]).toEqual([[], ["b"]]);
+    await plaza.stop();
+  });
+
   it("leaves the old chat its things when the new one was set aside, and gives them to the next", async () => {
     const { fake, stop, keys } = await start({});
     await fill(fake);

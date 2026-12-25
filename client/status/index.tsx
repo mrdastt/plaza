@@ -22,7 +22,7 @@ import { WorkingDot } from "../ui/controls";
 import { keepSubscribed } from "../subscribe";
 import { space, font } from "../ui/tokens";
 import { progressLive, type StatusMap, statusLive, workspaceStatus } from "./store";
-import { STATE_ICON, StatusCard, StatusLine, statusSentence, statusWords } from "./views";
+import { STATE_ICON, stateWord, StatusCard, StatusLine, statusSentence, statusWords, WAITING_ICON } from "./views";
 
 /** A header button's or row's words: short. */
 const shortLabel = (entry: Pick<StatusEntry, "text" | "state" | "summary">, max = 32) => {
@@ -34,7 +34,7 @@ const shortLabel = (entry: Pick<StatusEntry, "text" | "state" | "summary">, max 
 type Place = Exclude<StatusPlace, "composerNoRow">;
 
 const ROW_TONE = { working: "info", done: "success", stopped: "muted" } as const;
-const iconOf = (entry: StatusEntry) => (entry.state === "working" ? "Activity" : STATE_ICON[entry.state]);
+const iconOf = (entry: StatusEntry) => (entry.state !== "working" ? STATE_ICON[entry.state] : entry.waitingOn ? WAITING_ICON : "Activity");
 
 export function statusClientModule(client: PluginClientContext, host: PlazaHost): ClientModule {
   let live = statusLive();
@@ -133,12 +133,16 @@ export function statusClientModule(client: PluginClientContext, host: PlazaHost)
 
   function Footer({ theme, openPopover }: PluginSidebarItemProps) {
     const all = Object.values(useLive(live)).flat();
-    const working = all.filter((e) => e.state === "working").length;
+    const active = all.filter((e) => e.state === "working").length;
+    const waiting = all.filter((e) => e.state === "working" && e.waitingOn).length;
+    const working = active - waiting;
     if (!all.length) return null;
     const stopped = all.filter((e) => e.state === "stopped").length;
-    const done = all.length - working - stopped;
+    const done = all.length - active - stopped;
     const label = working
       ? `${plural(working, "chat")} working`
+      : waiting
+      ? `${plural(waiting, "chat")} waiting`
       : !stopped
         ? `${plural(done, "chat")} finished`
         : !done
@@ -150,7 +154,7 @@ export function statusClientModule(client: PluginClientContext, host: PlazaHost)
           <WorkingDot color={theme.colors.accent} size={Math.round(size * 0.5)} />
         </View>
       ) : null;
-    return <SidebarRow icon={working ? Mark : "CircleCheck"} label={label} onPress={() => openPopover((p) => <FooterList theme={p.theme} />)} />;
+    return <SidebarRow icon={working ? Mark : waiting ? WAITING_ICON : "CircleCheck"} label={label} onPress={() => openPopover((p) => <FooterList theme={p.theme} />)} />;
   }
 
   // One header button per workspace with a status; kept in step with the status stream.
@@ -167,8 +171,7 @@ export function statusClientModule(client: PluginClientContext, host: PlazaHost)
         const entry = workspaceStatus(map, workspaceId);
         if (!entry) continue;
         // The header has room for one word; the popover has the rest.
-        const label = entry.state === "done" ? "Done" : entry.state === "stopped" ? "Stopped" : "Working";
-        const look = { title: statusSentence(entry), label, icon: iconOf(entry) };
+        const look = { title: statusSentence(entry), label: stateWord(entry), icon: iconOf(entry) };
         const button = buttons.get(workspaceId);
         if (button) button.update(look);
         else
@@ -221,7 +224,6 @@ export function statusClientModule(client: PluginClientContext, host: PlazaHost)
       const removePart = host.add({
         id: "status",
         name: "Status",
-        empty: "No status yet. The chat shows what it is doing here while it works.",
         icon: "Activity",
         pillLabel: () => "",
         // The status never makes the pill appear: it has its own placements.

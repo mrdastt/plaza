@@ -7,7 +7,8 @@ import { MODULE_IDS, type ModuleId, untaughtModules } from "../shared/modules";
 import type { PlazaState } from "../shared/rpc";
 import { defaultSettings, STATUS_PLACES, type PlazaSettings } from "../shared/settings";
 
-export type Cleanup = () => void | Promise<void>;
+/** `ending`: the whole plugin stops (a reload, a daemon stop); otherwise this part was switched off. */
+export type Cleanup = (ending: boolean) => void | Promise<void>;
 
 export interface ServerModule {
   id: ModuleId;
@@ -64,7 +65,7 @@ export class ModuleRunner {
         this.running.set(id, this.module(id)?.start?.() ?? (() => {}));
       } else if (!want && cleanup) {
         this.running.delete(id);
-        void Promise.resolve(cleanup()).catch((error) => console.error(`plaza: stopping ${id} failed`, error));
+        void Promise.resolve(cleanup(false)).catch((error) => console.error(`plaza: stopping ${id} failed`, error));
       }
     }
     this.onState(this.state());
@@ -110,6 +111,6 @@ export class ModuleRunner {
     this.stopped = true;
     const cleanups = [...this.running.values()];
     this.running.clear();
-    await Promise.allSettled(cleanups.map((c) => c()));
+    await Promise.allSettled(cleanups.map((c) => c(true)));
   }
 }

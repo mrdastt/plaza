@@ -83,12 +83,13 @@ export const readPins = defineRpc({
 });
 
 /** Pin counts by chat on this host; one event on subscribe and one after every change. `rev`
- * goes up on every saved change, so an open list knows to read again. */
+ * goes up on every saved change, so an open list knows to read again. `error`: the project's pins file
+ * has a mistake. */
 export const pinCounts = defineSubscription({
   name: "pins.counts",
   input: z.object({}),
   event: z.object({
-    chats: z.record(z.string(), z.object({ count: z.number(), unread: z.number(), rev: z.number() })),
+    chats: z.record(z.string(), z.object({ count: z.number(), unread: z.number(), error: z.boolean().optional(), rev: z.number() })),
   }),
 });
 

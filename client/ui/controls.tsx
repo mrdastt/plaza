@@ -1,10 +1,10 @@
 // Small shared controls for the Plaza parts: a text button and a pulsing "working" dot.
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef } from "react";
-import { Animated, Pressable, Text } from "react-native";
+import { Animated, Pressable, Text, View } from "react-native";
 import type { PartProps } from "../host";
 import { useReducedMotion } from "./motion";
-import { font, icon, radius, rows, space } from "./tokens";
+import { font, icon, radius, rows, scaled, space } from "./tokens";
 
 type Theme = PartProps["theme"];
 
@@ -43,6 +43,15 @@ export function TextButton(props: {
       {props.icon ? <Icon name={props.icon} size={icon.inline} color={props.strong ? colors.surface0 : colors.foregroundMuted} /> : null}
       <Text style={{ ...font(props.theme, "label"), color: props.strong ? colors.surface0 : colors.foreground }}>{props.text}</Text>
     </Pressable>
+  );
+}
+
+/** An icon that grows with the text and sits on the middle of its first line, however many follow. */
+export function LineIcon({ theme, role, name, size = icon.inline, color }: { theme: Theme; role: Parameters<typeof font>[1]; name: string; size?: number; color: string }) {
+  return (
+    <View style={{ height: font(theme, role).lineHeight, flexShrink: 0, justifyContent: "center" }}>
+      <Icon name={name} size={scaled(theme, size)} color={color} />
+    </View>
   );
 }
 

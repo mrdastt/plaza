@@ -23,8 +23,6 @@ export interface PlazaPart {
   id: ModuleId;
   /** Name in the panel heading and the popover. */
   name: string;
-  /** The side panel's one line while the part has nothing: what will appear and how. */
-  empty: string;
   icon: string;
   /** What the pill says when this part is the only one with something to show: "2 tasks". A part
    * without one stays out of the pills and their popovers. */
@@ -40,7 +38,8 @@ export interface PlazaPart {
   /** A part that keeps its top when folded (Status): what folds away ("earlier"), and whether the chat
    * has any of it. Its section draws both states. Without this, folding hides the whole section. */
   folds?: { what: string; has(agentId: string): boolean };
-  /** Whether the part has anything to show; an empty part is a folded one-line header. Default: a count. */
+  /** Whether the part has anything to show; an empty part isn't drawn, unless it has a HeaderAction: then only
+   * its header is. Default: a count. */
   hasContent?(agentId: string): boolean;
   /** A count of this part needs the user: the pill turns amber (Questions). */
   urgent?: boolean;
@@ -128,7 +127,7 @@ export function pillFor(
   parts: readonly PlazaPart[],
   agentId: string,
   own?: ModuleId,
-): { label: string; title: string; icon: string; total: number; urgent: boolean } | null {
+): { part: ModuleId; label: string; title: string; icon: string; total: number; urgent: boolean } | null {
   const shown = inPill(parts, own)
     .map((part) => ({ part, count: part.count(agentId) }))
     .filter((p) => p.count > 0)
@@ -140,5 +139,5 @@ export function pillFor(
   const words = first.part.pillLabel!(first.count);
   const label = more && `${words} +${more}`.length <= PILL_MAX ? `${words} +${more}` : words;
   const title = [first, ...rest].map((p) => p.part.pillLabel!(p.count)).join(", ");
-  return { label, title, icon: first.part.icon, total, urgent: !!first.part.urgent };
+  return { part: first.part.id, label, title, icon: first.part.icon, total, urgent: !!first.part.urgent };
 }

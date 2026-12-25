@@ -6,13 +6,14 @@
 //   questions once the other is archived.
 import type { PaseoApi } from "@getpaseo/client";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { pinSchema, sectionSchema } from "../shared/pins";
 import { questionSchema } from "../shared/questions";
 import { statusEntrySchema } from "../shared/status";
 import { taskSchema } from "../shared/tasks";
+import { readStored } from "./doc-store";
 import { removalSchema as pinRemovalSchema, type PinStore } from "./pins/store";
 import type { QuestionService } from "./questions/service";
 import { removalSchema as taskRemovalSchema, type TaskService } from "./tasks/service";
@@ -29,7 +30,7 @@ type Old = { [P in Part]?: z.infer<(typeof oldDocs)[P]> };
 
 const recordSchema = z.object({
   /** Old files moved, by "part/file": when, and the workspace's main chat (null: it had no chat left, so
-   * what had no chat is only in the old file). */
+   * what had no chat is only in the old file; or not known, see `renew`). */
   moved: z.record(z.string(), z.object({ at: z.string(), main: z.string().nullable() })).default({}),
   /** Chats waiting for the chat they continue to be archived: new id to old id. */
   waiting: z.record(z.string(), z.string()).default({}),
@@ -73,12 +74,36 @@ export class PerChat {
   }
 
   private async record(): Promise<MoveRecord> {
+    let stored: unknown;
     try {
-      return recordSchema.parse(JSON.parse(await readFile(this.recordFile, "utf8")));
+      stored = await readStored(this.recordFile, false);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return recordSchema.parse({});
       throw error;
     }
+    return stored === undefined ? this.renew() : recordSchema.parse(stored);
+  }
+
+  /** A new record for a damaged one. The old files count as moved: moving them again would bring back what the
+   * user removed since. It is written over the damaged one, of which a copy is kept: with no record at all (a
+   * crash or a full disk in between) the next start would move them. */
+  private async renew(): Promise<MoveRecord> {
+    const record = recordSchema.parse({});
+    for (const { file } of await this.storedFiles()) record.moved[file] = { at: this.now(), main: null };
+    const aside = `${this.recordFile}.broken-${Date.now()}`;
+    await copyFile(this.recordFile, aside);
+    await this.write(record);
+    console.error("plaza: the record of moved items was damaged and is new; the damaged one is kept as", path.basename(aside));
+    return record;
+  }
+
+  /** The files older versions left, by part. */
+  private async storedFiles(): Promise<{ part: Part; file: string }[]> {
+    const files = [];
+    for (const part of Object.keys(oldDocs) as Part[])
+      for (const name of await readdir(path.join(this.dataDir, part)).catch(() => []))
+        if (/^[a-f0-9]{64}\.json$/.test(name)) files.push({ part, file: `${part}/${name}` });
+    return files;
   }
 
   private async write(record: MoveRecord) {
@@ -106,19 +131,16 @@ export class PerChat {
 
   private async oldFiles(record: MoveRecord) {
     const workspaces = new Map<string, { old: Old; files: string[] }>();
-    for (const part of Object.keys(oldDocs) as Part[]) {
-      for (const name of (await readdir(path.join(this.dataDir, part)).catch(() => [])).filter((f) => /^[a-f0-9]{64}\.json$/.test(f))) {
-        const file = `${part}/${name}`;
-        if (record.moved[file]) continue;
-        try {
-          const doc = oldDocs[part].parse(JSON.parse(await readFile(path.join(this.dataDir, file), "utf8")));
-          const entry = workspaces.get(doc.workspaceId) ?? { old: {}, files: [] };
-          Object.assign(entry.old, { [part]: doc });
-          entry.files.push(file);
-          workspaces.set(doc.workspaceId, entry);
-        } catch (error) {
-          console.error("plaza: left an unreadable old file where it is", file, error);
-        }
+    for (const { part, file } of await this.storedFiles()) {
+      if (record.moved[file]) continue;
+      try {
+        const doc = oldDocs[part].parse(JSON.parse(await readFile(path.join(this.dataDir, file), "utf8")));
+        const entry = workspaces.get(doc.workspaceId) ?? { old: {}, files: [] };
+        Object.assign(entry.old, { [part]: doc });
+        entry.files.push(file);
+        workspaces.set(doc.workspaceId, entry);
+      } catch (error) {
+        console.error("plaza: left an unreadable old file where it is", file, error);
       }
     }
     return workspaces;

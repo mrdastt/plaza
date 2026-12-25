@@ -46,7 +46,7 @@ function app(id = "pins") {
   const host = new PlazaHost();
   pinsClientModule(client as never, host).start!();
   // A chat with a status (content, no count) and a task.
-  const other = { empty: "", icon: "Other", subscribe: () => () => {}, Section: () => null };
+  const other = { icon: "Other", subscribe: () => () => {}, Section: () => null };
   host.add({ ...other, id: "status", name: "Status", pillLabel: () => "", count: () => 0, hasContent: () => true });
   host.add({ ...other, id: "tasks", name: "Tasks", pillLabel: () => "1 task", count: () => 1 });
   startShell(client as never, host);
@@ -91,14 +91,21 @@ it("opens the pin list, unfolded even when Pins was folded, with the panel one p
   folds.set("pins", true);
   const { counts, pill, open } = app();
   counts();
-  for (const [compact, footer] of [[false, "Open in side panel"], [true, "Open as a tab"]] as const) {
+  for (const compact of [false, true]) {
     const popover = pill("a1").press(compact);
     await settle();
-    expect(words(popover)).toEqual(expect.arrayContaining(["Pins", "Test report", footer]));
+    expect(words(popover)).toEqual(expect.arrayContaining(["Pins", "Test report", "Open in side panel"]));
     const row = popover.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityRole === "button").at(-1)!;
     act(() => row.props.onPress());
-    expect(open).toHaveBeenLastCalledWith({ panelId: "plaza", params: { agentId: "a1" } }, { placement: { type: compact ? "beside" : "explorer" } });
+    expect(open).toHaveBeenLastCalledWith({ panelId: "plaza", params: { agentId: "a1" } }, { placement: { type: "explorer" } });
   }
+});
+
+it("opens the part the Plaza pill names unfolded, whatever fold was remembered", () => {
+  folds.set("tasks", true);
+  const popover = app("plaza").pill("a1").press();
+  expect(popover.findAll((node) => (node.type as unknown) === "Pressable" && node.props.accessibilityLabel === "Tasks, 1. Hide")).toHaveLength(1);
+  folds.set("tasks", false);
 });
 
 it("lists only pins, and the Plaza pill's popover only what that pill counts", async () => {

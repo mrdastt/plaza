@@ -48,11 +48,11 @@ describe("Settings in the side panel", () => {
     expect(fromPanel?.[1]).toBe("r7");
     expect(useSettings.mock.calls.every(([contract]) => contract === plazaSettings)).toBe(true);
     // The auto-open switch is in both too, on the same document.
-    const auto = panel.root.findAll((node) => (node.type as unknown) === "SettingsSwitch" && node.props.label === "Open the panel when a chat asks")[0];
+    const auto = panel.root.findAll((node) => (node.type as unknown) === "SettingsSwitch" && node.props.label === "Open the panel when a chat asks a question")[0];
     act(() => auto.props.onValueChange(false));
     expect(save.mock.calls.at(-1)?.[0]).toMatchObject({ modules: { questions: { on: true, openPanel: false } } });
     // The panel keeps to the switches: the places and project pins stay on the full page.
-    expect(panel.root.findAll((node) => (node.type as unknown) === "SettingsSwitch" && node.props.label === "Above the message box")).toHaveLength(0);
+    expect(panel.root.findAll((node) => (node.type as unknown) === "SettingsSwitch" && node.props.label === "Status above the message box")).toHaveLength(0);
   });
 
   it("names the machine, says which rows are set by you, and folds the rare status places under Advanced", () => {
@@ -60,13 +60,14 @@ describe("Settings in the side panel", () => {
     const Screen = makeSettingsScreen(client);
     let screen!: ReturnType<typeof create>;
     act(() => void (screen = create(<Screen {...({ theme, layout, host: { label: "workstation" } } as unknown as Parameters<typeof Screen>[0])} />)));
-    const row = (type: string, label: string) => screen.root.findAll((node) => (node.type as unknown) === type && node.props.label === label)[0];
-    expect(row("SettingsRow", "Settings for workstation").props.hint).toMatch(/these apply to chats on workstation\.$/);
-    expect(row("SettingsSwitch", "Above the message box").props.hint).toMatch(/ · Set by you$/);
-    expect(row("SettingsSwitch", "Pins").props.hint).toMatch(/ · Default$/);
-    expect(row("SettingsSwitch", "In the workspace header")).toBeUndefined();
+    const row = (type: string, label: string, prop = "label") => screen.root.findAll((node) => (node.type as unknown) === type && node.props[prop] === label)[0];
+    expect(JSON.stringify(screen.toJSON())).toContain("These apply to chats on");
+    expect(row("SettingsSection", "Plaza on workstation", "title")).toBeDefined();
+    expect(row("SettingsSwitch", "Status above the message box").props.hint).toBe("The chat's status in one line, just above where you type ·\u00a0Set by you");
+    expect(row("SettingsSwitch", "Pins").props.hint).toMatch(/side panel ·\u00a0Default$/);
+    expect(row("SettingsSwitch", "Status in the workspace header")).toBeUndefined();
     act(() => row("SettingsAction", "More places for the status").props.onPress());
-    expect(row("SettingsSwitch", "In the workspace header").props.value).toBe(false);
+    expect(row("SettingsSwitch", "Status in the workspace header").props.value).toBe(false);
   });
 });
 
